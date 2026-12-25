@@ -166,3 +166,14 @@ function showToast(message, kind) {
     setTimeout(() => toast.classList.add('leaving'), 5000);
     setTimeout(() => toast.remove(), 5400);
 }
+
+// toggleTheme switches between the light and dark palettes and remembers the
+// choice (theme.js applies it before the page is drawn).
+function toggleTheme() {
+    const root = document.documentElement;
+    const light = root.dataset.theme
+        ? root.dataset.theme === 'light'
+        : matchMedia('(prefers-color-scheme: light)').matches;
+    root.dataset.theme = light ? 'dark' : 'light';
+    localStorage.setItem('theme', root.dataset.theme);
+}

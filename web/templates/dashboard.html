@@ -3,18 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chihiro - Cluster Manager</title>
-    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <meta name="color-scheme" content="dark light">
+    <title>RPCU Chihiro</title>
+    <link rel="icon" href="/static/favicon.png">
+    <link rel="apple-touch-icon" href="/static/app-icon.png">
+    <script src="/static/theme.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/css/dashboard.css">
 </head>
 <body>
     <header>
-        <div class="title">
-            <span class="material-symbols-outlined">dns</span>
-            <span>Chihiro</span>
-        </div>
+        <a class="title" href="/">
+            <img src="/static/logo.png" alt="" width="32" height="32">
+            <span>RPCU <b>Chihiro</b></span>
+        </a>
         <div class="user-info">
             <div class="user-detail">
                 <span class="material-symbols-outlined">person</span>
@@ -28,7 +31,10 @@
                 <span class="material-symbols-outlined" style="margin-right: 4px;">description</span>
                 Documentation
             </a>
-            <a href="/auth/logout" class="btn btn-text">Logout</a>
+            <button type="button" class="icon-btn" onclick="toggleTheme()" title="Switch between light and dark" aria-label="Switch between light and dark">
+                <span class="material-symbols-outlined">contrast</span>
+            </button>
+            <a href="/auth/logout" class="btn btn-text">Sign out</a>
         </div>
     </header>
 
