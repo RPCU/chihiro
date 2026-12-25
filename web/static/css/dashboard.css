@@ -1,19 +1,68 @@
-        /* NetWatch-inspired Design System */
+        /* Palette of the RPCU homepage (atlas, glance.yml `theme`), shared with
+           Tally and Announcements. The two light blocks must stay identical. */
         :root {
-            --md-sys-color-primary: #3f51b5;
+            color-scheme: dark;
+            --md-sys-color-primary: hsl(199 76% 58%);
+            --md-sys-color-on-primary: hsl(222 50% 9%);
+            --md-sys-color-surface-container-highest: hsl(222 40% 16.5%);
+            --md-sys-color-surface: hsl(222 44% 11%);
+            --md-sys-color-surface-variant: hsl(222 36% 21%);
+            --md-sys-color-on-surface: hsl(215 35% 90%);
+            --md-sys-color-on-surface-variant: hsl(217 20% 68%);
+            --md-sys-color-outline: hsl(222 26% 38%);
+            --md-sys-color-outline-variant: hsl(222 30% 26%);
+            --md-sys-color-tertiary: hsl(247 60% 78%);
+            --md-sys-color-error: hsl(352 80% 69%);
+            --md-sys-color-on-error: hsl(222 50% 9%);
+            --log-color-success: hsl(165 55% 48%);
+            --log-color-error: hsl(352 80% 69%);
+            --log-color-warning: hsl(38 88% 62%);
+            --log-color-info: hsl(217 20% 68%);
+        }
+        :root[data-theme="light"] {
+            color-scheme: light;
+            --md-sys-color-primary: hsl(219 52% 34%);
+            --md-sys-color-on-primary: #ffffff;
             --md-sys-color-surface-container-highest: #ffffff;
-            --md-sys-color-surface: #f8f9fa;
-            --md-sys-color-on-surface: #202124;
-            --md-sys-color-on-surface-variant: #5f6368;
-            --md-sys-color-outline: #caced9;
-            --md-sys-color-outline-variant: #dee2e6;
-            --md-sys-color-tertiary: #6750a4;
-            --md-sys-color-error: #b3261e;
+            --md-sys-color-surface: hsl(212 40% 95%);
+            --md-sys-color-surface-variant: hsl(212 38% 93%);
+            --md-sys-color-on-surface: hsl(220 40% 17%);
+            --md-sys-color-on-surface-variant: hsl(218 18% 40%);
+            --md-sys-color-outline: hsl(214 22% 70%);
+            --md-sys-color-outline-variant: hsl(214 28% 84%);
+            --md-sys-color-tertiary: hsl(247 45% 48%);
+            --md-sys-color-error: hsl(352 70% 42%);
             --md-sys-color-on-error: #ffffff;
-            --log-color-success: #1e8e3e;
-            --log-color-error: #d93025;
-            --log-color-warning: #f9ab00;
-            --log-color-info: #5f6368;
+            --log-color-success: hsl(165 70% 25%);
+            --log-color-error: hsl(352 70% 42%);
+            --log-color-warning: hsl(32 90% 31%);
+            --log-color-info: hsl(218 18% 40%);
+        }
+        @media (prefers-color-scheme: light) {
+            :root:not([data-theme]) {
+                color-scheme: light;
+                --md-sys-color-primary: hsl(219 52% 34%);
+                --md-sys-color-on-primary: #ffffff;
+                --md-sys-color-surface-container-highest: #ffffff;
+                --md-sys-color-surface: hsl(212 40% 95%);
+                --md-sys-color-surface-variant: hsl(212 38% 93%);
+                --md-sys-color-on-surface: hsl(220 40% 17%);
+                --md-sys-color-on-surface-variant: hsl(218 18% 40%);
+                --md-sys-color-outline: hsl(214 22% 70%);
+                --md-sys-color-outline-variant: hsl(214 28% 84%);
+                --md-sys-color-tertiary: hsl(247 45% 48%);
+                --md-sys-color-error: hsl(352 70% 42%);
+                --md-sys-color-on-error: #ffffff;
+                --log-color-success: hsl(165 70% 25%);
+                --log-color-error: hsl(352 70% 42%);
+                --log-color-warning: hsl(32 90% 31%);
+                --log-color-info: hsl(218 18% 40%);
+            }
+        }
+
+        input, select, textarea {
+            background-color: var(--md-sys-color-surface);
+            color: var(--md-sys-color-on-surface);
         }
 
         body {
@@ -48,6 +97,16 @@
             display: flex;
             align-items: center;
             gap: 12px;
+        }
+
+        header .title {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        header .title b {
+            font-weight: 650;
+            color: var(--md-sys-color-primary);
         }
 
         header .user-info {
@@ -126,14 +185,14 @@
             height: 48px;
             padding: 0 24px;
             background-color: var(--md-sys-color-primary);
-            color: #ffffff;
+            color: var(--md-sys-color-on-primary);
             font-size: 0.95rem;
             letter-spacing: 0.01rem;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.08);
         }
 
         .btn-filled:hover {
-            background-color: #36469e;
+            background-color: color-mix(in srgb, var(--md-sys-color-primary) 88%, var(--md-sys-color-on-surface));
             box-shadow: 0 3px 6px rgba(0, 0, 0, 0.12), 0 2px 4px rgba(0, 0, 0, 0.1);
         }
 
@@ -146,13 +205,13 @@
         }
 
         .btn-text:hover {
-            background-color: rgba(63, 81, 181, 0.08);
+            background-color: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
         }
 
         .btn-tonal {
             height: 48px;
             padding: 0 20px;
-            background-color: var(--md-sys-color-surface-variant, #e7e0ec);
+            background-color: var(--md-sys-color-surface-variant);
             color: var(--md-sys-color-primary);
             font-size: 0.95rem;
             letter-spacing: 0.01rem;
@@ -161,7 +220,7 @@
         }
 
         .btn-tonal:hover {
-            background-color: #dcd5e8;
+            background-color: var(--md-sys-color-outline-variant);
         }
 
         .yaml-preview {
@@ -188,11 +247,11 @@
 
         .btn.danger {
             background-color: var(--md-sys-color-error);
-            color: white;
+            color: var(--md-sys-color-on-error);
         }
 
         .btn.danger:hover {
-            background-color: #a02119;
+            background-color: color-mix(in srgb, var(--md-sys-color-error) 88%, var(--md-sys-color-on-surface));
         }
 
         /* Stats Grid */
@@ -228,12 +287,12 @@
             border-color: var(--stat-color);
         }
         .stat-card.ready { --stat-color: var(--log-color-success); }
-        .stat-card.pending { --stat-color: #e0a100; }
+        .stat-card.pending { --stat-color: var(--log-color-warning); }
         .stat-card.not-ready { --stat-color: var(--md-sys-color-on-surface-variant); }
         .stat-card.not-ready.alert {
             --stat-color: var(--log-color-error);
-            border-color: rgba(217, 48, 37, 0.45);
-            background: rgba(217, 48, 37, 0.04);
+            border-color: color-mix(in srgb, var(--log-color-error) 45%, transparent);
+            background: color-mix(in srgb, var(--log-color-error) 4%, transparent);
         }
         .stat-icon {
             flex: 0 0 auto;
@@ -333,28 +392,28 @@
         }
 
         .cluster-status.ready {
-            background-color: rgba(30, 142, 62, 0.1);
+            background-color: color-mix(in srgb, var(--log-color-success) 10%, transparent);
             color: var(--log-color-success);
         }
 
         .cluster-status.not-ready {
-            background-color: rgba(217, 48, 37, 0.1);
+            background-color: color-mix(in srgb, var(--log-color-error) 10%, transparent);
             color: var(--log-color-error);
         }
 
         .cluster-status.pending {
-            background-color: rgba(234, 161, 0, 0.12);
-            color: var(--log-color-warning, #b06d00);
+            background-color: color-mix(in srgb, var(--log-color-warning) 12%, transparent);
+            color: var(--log-color-warning);
         }
 
         .cluster-status.provisioned {
-            background-color: rgba(14, 165, 175, 0.1);
-            color: #0d9488;
+            background-color: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
+            color: var(--md-sys-color-primary);
         }
 
         .cluster-status.read-only {
-            background-color: rgba(95, 99, 104, 0.12);
-            color: var(--md-sys-color-on-surface-variant, #5f6368);
+            background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 12%, transparent);
+            color: var(--md-sys-color-on-surface-variant);
             display: inline-flex;
             align-items: center;
             gap: 4px;
@@ -371,7 +430,7 @@
 
         .cluster-card.read-only {
             opacity: 0.85;
-            border-left: 3px solid var(--md-sys-color-outline, #caced9);
+            border-left: 3px solid var(--md-sys-color-outline);
         }
 
         .cluster-details {
@@ -428,7 +487,7 @@
         }
 
         .group-chip {
-            background-color: rgba(63, 81, 181, 0.1);
+            background-color: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
             color: var(--md-sys-color-primary);
             padding: 4px 8px;
             border-radius: 8px;
@@ -471,12 +530,12 @@
         }
 
         .status-indicator.connected {
-            background-color: rgba(30, 142, 62, 0.1);
+            background-color: color-mix(in srgb, var(--log-color-success) 10%, transparent);
             color: var(--log-color-success);
         }
 
         .status-indicator.disconnected {
-            background-color: rgba(217, 48, 37, 0.1);
+            background-color: color-mix(in srgb, var(--log-color-error) 10%, transparent);
             color: var(--log-color-error);
         }
 
@@ -541,7 +600,7 @@
         .form-group input:focus, .form-group select:focus {
             outline: none;
             border-color: var(--md-sys-color-primary);
-            box-shadow: 0 0 0 2px rgba(63, 81, 181, 0.2);
+            box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
         }
 
         .form-actions {
@@ -587,12 +646,12 @@
         }
 
         .edit-btn:hover {
-            background-color: rgba(63, 81, 181, 0.08);
+            background-color: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
         }
 
         /* Worker Groups */
         .worker-group-row {
-            background-color: rgba(63, 81, 181, 0.04);
+            background-color: color-mix(in srgb, var(--md-sys-color-primary) 4%, transparent);
             border: 1px solid var(--md-sys-color-outline-variant);
             border-radius: 8px;
             padding: 10px 12px;
@@ -671,12 +730,12 @@
             font-weight: 600;
         }
         .param-bool.on {
-            background: var(--md-sys-color-primary, #6750a4);
-            color: var(--md-sys-color-on-primary, #fff);
+            background: var(--md-sys-color-primary);
+            color: var(--md-sys-color-on-primary);
         }
         .param-bool.off {
-            background: var(--md-sys-color-surface-variant, #e7e0ec);
-            color: var(--md-sys-color-on-surface-variant, #49454f);
+            background: var(--md-sys-color-surface-variant);
+            color: var(--md-sys-color-on-surface-variant);
         }
 
         /* Add-ons (provider-agnostic; see ADDON_PROVIDERS in clusters.js) */
@@ -699,7 +758,7 @@
             gap: 6px;
         }
         .addon-chip {
-            --addon-color: var(--log-color-warning, #b06d00);
+            --addon-color: var(--log-color-warning);
             display: inline-flex;
             align-items: center;
             gap: 6px;
@@ -736,11 +795,11 @@
         }
         .ready { --addon-color: var(--log-color-success); }
         .not-ready { --addon-color: var(--log-color-error); }
-        .pending { --addon-color: #e0a100; }
+        .pending { --addon-color: var(--log-color-warning); }
         .read-only { --addon-color: var(--md-sys-color-on-surface-variant); }
         .addon-chip.not-ready {
-            border-color: rgba(217, 48, 37, 0.45);
-            background: rgba(217, 48, 37, 0.06);
+            border-color: color-mix(in srgb, var(--log-color-error) 45%, transparent);
+            background: color-mix(in srgb, var(--log-color-error) 6%, transparent);
         }
         .addon-none,
         .addon-note {
@@ -845,7 +904,7 @@
             gap: 4px;
             padding: 1px 4px 1px 8px;
             border-radius: 8px;
-            background: rgba(63, 81, 181, 0.1);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
             color: var(--md-sys-color-primary);
             font-size: 0.75rem;
             font-weight: 600;
@@ -863,7 +922,7 @@
         }
         .addon-deployment {
             padding: 6px 0;
-            border-top: 1px dashed var(--md-sys-color-outline-variant, rgba(0,0,0,0.1));
+            border-top: 1px dashed var(--md-sys-color-outline-variant);
         }
         .addon-deployment-main {
             display: flex;
@@ -915,7 +974,7 @@
             font-weight: 600;
             padding: 2px 8px;
             border-radius: 8px;
-            background: rgba(103, 80, 164, 0.1);
+            background: color-mix(in srgb, var(--md-sys-color-tertiary) 10%, transparent);
             color: var(--md-sys-color-tertiary);
         }
         .bool-chips-grid {
@@ -930,12 +989,12 @@
 
         .btn.btn-tonal {
             white-space: nowrap;
-            background-color: rgba(63, 81, 181, 0.1);
+            background-color: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
             color: var(--md-sys-color-primary);
             text-decoration: none;
         }
         .btn.btn-tonal:hover {
-            background-color: rgba(63, 81, 181, 0.18);
+            background-color: color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent);
         }
 
         .empty-state a {
@@ -1091,7 +1150,7 @@
         }
         .nav-badge.alert {
             background: var(--log-color-error);
-            color: #fff;
+            color: var(--md-sys-color-on-error);
         }
 
         /* Dashboard toolbar: search + status filters */
@@ -1116,7 +1175,7 @@
         }
         .search-box:focus-within {
             border-color: var(--md-sys-color-primary);
-            box-shadow: 0 0 0 2px rgba(63, 81, 181, 0.2);
+            box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
         }
         .search-box input {
             flex: 1;
@@ -1149,10 +1208,10 @@
             cursor: pointer;
         }
         .filter-chip:hover {
-            background: rgba(63, 81, 181, 0.06);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent);
         }
         .filter-chip.active {
-            background: rgba(63, 81, 181, 0.12);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
             border-color: transparent;
             color: var(--md-sys-color-primary);
         }
@@ -1173,7 +1232,7 @@
             min-width: 0;
         }
         .replica.ready { --addon-color: var(--log-color-success); }
-        .replica.pending { --addon-color: #e0a100; }
+        .replica.pending { --addon-color: var(--log-color-warning); }
         .replica.not-ready { --addon-color: var(--log-color-error); }
         .replica-head {
             display: flex;
@@ -1218,7 +1277,7 @@
 
         /* Top condition needing attention (card) */
         .issue-line {
-            --addon-color: #b06d00;
+            --addon-color: var(--log-color-warning);
             display: flex;
             align-items: center;
             gap: 6px;
@@ -1386,7 +1445,7 @@
         }
         .page-nav-link:hover,
         .page-nav-link:focus-visible {
-            background: rgba(63, 81, 181, 0.08);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
             color: var(--md-sys-color-primary);
         }
         .page-nav-link .nav-badge {
@@ -1462,7 +1521,7 @@
             display: inline-flex;
         }
         .copy-btn:hover {
-            background: rgba(63, 81, 181, 0.08);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
         }
         .copy-btn .material-symbols-outlined {
             font-size: 1rem;
@@ -1648,10 +1707,10 @@
             font-size: 0.8rem;
             font-weight: 600;
             border-top: 1px solid var(--md-sys-color-outline-variant);
-            background: rgba(63, 81, 181, 0.03);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 3%, transparent);
         }
         .machine-table tbody tr:not(.group-row):hover {
-            background: rgba(63, 81, 181, 0.03);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 3%, transparent);
         }
         .cell-main {
             font-weight: 600;
@@ -1714,7 +1773,7 @@
             font-size: 0.7rem;
             font-weight: 600;
             color: var(--md-sys-color-primary);
-            background: rgba(63, 81, 181, 0.1);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
         }
         .addon-update .material-symbols-outlined {
             font-size: 0.9rem;
@@ -1877,12 +1936,12 @@
         }
         .icon-btn:hover,
         .icon-btn:focus-visible {
-            background: rgba(63, 81, 181, 0.08);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
             color: var(--md-sys-color-primary);
         }
         .icon-btn.danger:hover,
         .icon-btn.danger:focus-visible {
-            background: rgba(217, 48, 37, 0.08);
+            background: color-mix(in srgb, var(--log-color-error) 8%, transparent);
             color: var(--md-sys-color-error);
         }
         .icon-btn .material-symbols-outlined {
@@ -1903,7 +1962,7 @@
         }
         .form-banner.error {
             color: var(--md-sys-color-error);
-            background: rgba(217, 48, 37, 0.08);
+            background: color-mix(in srgb, var(--log-color-error) 8%, transparent);
         }
         .form-banner .material-symbols-outlined {
             font-size: 1.15rem;
@@ -1933,7 +1992,7 @@
             font-size: 0.75rem;
             font-weight: 700;
             color: var(--md-sys-color-primary);
-            background: rgba(63, 81, 181, 0.12);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
         }
         .form-grid {
             display: grid;
@@ -1994,7 +2053,7 @@
             cursor: pointer;
         }
         .stepper-btn:hover {
-            background: rgba(63, 81, 181, 0.08);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent);
         }
 
         /* Worker group rows: labels above inputs */
@@ -2118,15 +2177,15 @@
             font-size: 1.05rem;
         }
         .choice-chip:hover {
-            background: rgba(63, 81, 181, 0.06);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent);
         }
         .choice-chip.selected {
             border-color: transparent;
-            background: rgba(63, 81, 181, 0.14);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
             color: var(--md-sys-color-primary);
         }
         .choice-chip.bad {
-            background: rgba(217, 48, 37, 0.1);
+            background: color-mix(in srgb, var(--log-color-error) 10%, transparent);
             color: var(--md-sys-color-error);
         }
 
@@ -2157,8 +2216,8 @@
             border-color: var(--md-sys-color-outline);
         }
         .toggle-label:has(.switch:checked) {
-            border-color: rgba(63, 81, 181, 0.45);
-            background: rgba(63, 81, 181, 0.05);
+            border-color: color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+            background: color-mix(in srgb, var(--md-sys-color-primary) 5%, transparent);
         }
         .toggle-text {
             font-size: 0.88rem;
@@ -2238,17 +2297,18 @@
             padding: 12px 14px;
             border-radius: 12px;
             font-size: 0.85rem;
-            color: #fff;
-            background: #323232;
+            color: var(--md-sys-color-on-surface);
+            background: var(--md-sys-color-surface-variant);
+            border: 1px solid var(--md-sys-color-outline);
             box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
             animation: toast-in 0.2s ease-out;
             transition: opacity 0.3s ease, transform 0.3s ease;
         }
         .toast.success .material-symbols-outlined {
-            color: #81c995;
+            color: var(--log-color-success);
         }
         .toast.error .material-symbols-outlined {
-            color: #f28b82;
+            color: var(--log-color-error);
         }
         .toast.leaving {
             opacity: 0;
@@ -2301,4 +2361,44 @@
             font-size: 0.75rem;
             color: var(--md-sys-color-on-surface-variant);
             opacity: 0.7;
+        }
+
+        /* Login page */
+        .login {
+            justify-content: center;
+            align-items: center;
+            background-image: radial-gradient(circle at 50% 0, color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent), transparent 60%);
+            background-repeat: no-repeat;
+        }
+        .login-card {
+            box-sizing: border-box;
+            width: min(400px, calc(100vw - 32px));
+            padding: 40px 32px 32px;
+            text-align: center;
+            border-radius: 20px;
+        }
+        .login-card h1 {
+            margin: 16px 0 8px;
+            font-size: 1.6rem;
+            font-weight: 600;
+        }
+        .login-card h1 b {
+            font-weight: 650;
+            color: var(--md-sys-color-primary);
+        }
+        .login-card p {
+            margin: 0 0 24px;
+            color: var(--md-sys-color-on-surface-variant);
+        }
+        .login-card .btn {
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .login-devmode {
+            margin-bottom: 20px;
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            color: var(--log-color-warning);
+            background: color-mix(in srgb, var(--log-color-warning) 12%, transparent);
         }

@@ -3,60 +3,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chihiro</title>
-    <link rel="icon" type="image/x-icon" href="/favicon.ico">
-    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/materialize/1.0.0/css/materialize.min.css" rel="stylesheet">
-    <style>
-        body {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .login-container {
-            background: white;
-            border-radius: 12px;
-            padding: 40px;
-            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
-            text-align: center;
-            max-width: 400px;
-            width: 100%;
-        }
-        .logo {
-            font-size: 4rem;
-            color: #667eea;
-            margin-bottom: 20px;
-        }
-        .login-btn {
-            margin-top: 30px;
-            width: 100%;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        }
-    </style>
+    <meta name="color-scheme" content="dark light">
+    <title>Sign in · RPCU Chihiro</title>
+    <link rel="icon" href="/static/favicon.png">
+    <link rel="apple-touch-icon" href="/static/app-icon.png">
+    <script src="/static/theme.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/dashboard.css">
 </head>
-<body>
-    <div class="login-container">
-        <i class="material-icons logo">developer_board</i>
-        <h4>Chihiro</h4>
+<body class="login">
+    <main class="card login-card">
+        <img src="/static/logo.png" alt="" width="80" height="80">
+        <h1>RPCU <b>Chihiro</b></h1>
+        <p>Kubernetes clusters</p>
         {{if .devmode}}
-        <div style="background: #fff3cd; border: 1px solid #ffc107; border-radius: 6px; padding: 10px; margin-bottom: 15px;">
-            <strong style="color: #856404;">DEVMODE</strong>
-            <p style="color: #856404; margin: 5px 0 0 0; font-size: 0.9em;">Authentication is disabled. Do not use in production.</p>
-        </div>
-        <a href="/auth/login" class="btn waves-effect waves-light login-btn">
-            <i class="material-icons left">arrow_forward</i>
-            Enter Dashboard
-        </a>
+        <div class="login-devmode"><strong>DEVMODE</strong><br>Authentication is disabled. Do not use in production.</div>
+        <a href="/auth/login" class="btn btn-filled">Enter dashboard</a>
         <script>setTimeout(function(){ window.location.href = "/auth/login"; }, 2000);</script>
         {{else}}
-        <p class="grey-text">Please sign in to access the cluster manager</p>
-        <a href="/auth/login" class="btn waves-effect waves-light login-btn">
-            <i class="material-icons left">login</i>
-            Sign in with OIDC
-        </a>
+        <a href="/auth/login" class="btn btn-filled">Sign in</a>
         {{end}}
-    </div>
-
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/materialize/1.0.0/js/materialize.min.js"></script>
+    </main>
+</body>
+</html>
