@@ -3,11 +3,13 @@ package kubeconfig
 import (
 	"context"
 	"encoding/base64"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/spf13/viper"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -485,6 +487,10 @@ func (g *Generator) getClusterEndpoint(
 // kubeconfig secrets are named after that control plane, NOT the Cluster. We
 // therefore try both base names.
 func (g *Generator) getClusterCAData(ctx context.Context, cluster *watcher.ClusterInfo, controlPlane *unstructured.Unstructured) (string, error) {
+	if namespace := viper.GetString("cluster.ca_namespace"); namespace != "" {
+		return g.publishedCA(ctx, namespace, cluster)
+	}
+
 	// Candidate base names for the secrets, most specific first. The control
 	// plane name (Kamaji TenantControlPlane, e.g. "lab-4x6w8") is tried before
 	// the Cluster name (kubeadm-style CAPI) since the two diverge for Kamaji.
@@ -580,6 +586,24 @@ func (g *Generator) getClusterCAData(ctx context.Context, cluster *watcher.Clust
 		"tried_secrets", tried,
 	)
 	return "", fmt.Errorf("cluster CA certificate not available for cluster %q (tried secrets: %v)", cluster.Name, tried)
+}
+
+// publishedCA reads the CA certificate from the ConfigMap "<namespace>.<name>"
+// that the platform publishes in one dedicated namespace. There is no fallback
+// to the Secrets: not being able to read them is the point, since the CA one
+// also holds the private key.
+func (g *Generator) publishedCA(ctx context.Context, namespace string, cluster *watcher.ClusterInfo) (string, error) {
+	name := cluster.Namespace + "." + cluster.Name
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
+	configMap, err := g.client.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("cluster CA certificate not available for cluster %q: %w", cluster.Name, err)
+	}
+	ca, _, _ := unstructured.NestedString(configMap.Object, "data", "ca.crt")
+	if block, _ := pem.Decode([]byte(ca)); block == nil || block.Type != "CERTIFICATE" {
+		return "", fmt.Errorf("ConfigMap %s/%s has no certificate in ca.crt", namespace, name)
+	}
+	return base64.StdEncoding.EncodeToString([]byte(ca)), nil
 }
 
 // readSecretData fetches a Secret and returns its "data" map (values are

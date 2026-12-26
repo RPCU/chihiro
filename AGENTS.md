@@ -165,6 +165,9 @@ Keep these true:
   (`SelfSubjectRulesReview`), grants something; opening a terminal repeats the
   check on the server. The token only goes to clusters using Chihiro's issuer.
 - `pods/exec`, not `attach`: container output is collected in the logs.
+- **Chihiro reads no Secrets when `cluster.ca_namespace` is set** (both live
+  instances): cluster CAs come from published ConfigMaps. Never add a feature that
+  needs `secrets` access; the CA Secrets also hold the private keys.
 - **The session is as sensitive as the terminal.** Signing in always starts a
   session with a new ID, the ID token is stored encrypted (`internal/auth/seal.go`),
   cookies are Secure over HTTPS, and a terminal ends within 20 s of signing out.
