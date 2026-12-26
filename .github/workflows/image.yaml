@@ -3,6 +3,8 @@ name: Image
 # Builds and pushes zot.rpcu.io/public/chihiro:<tag>, where <tag> is the git
 # tag for tag pushes and the 8-char commit SHA otherwise — the ref OpenChoreo's
 # `prebuilt-image` workflow (hestia) waits for before publishing the workload.
+# The browser terminal's image gets the same commit tag and goes first, so it
+# exists by the time a Chihiro that wants it is deployed.
 on:
   push:
     branches: [main]
@@ -15,6 +17,7 @@ concurrency:
 
 env:
   IMAGE: zot.rpcu.io/public/chihiro
+  TERMINAL_IMAGE: zot.rpcu.io/public/chihiro-terminal
 
 jobs:
   image:
@@ -34,6 +37,7 @@ jobs:
           fi
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
@@ -62,6 +66,16 @@ jobs:
               "go-cache/build": "/root/.cache/go-build"
             }
           skip-extraction: ${{ steps.go-cache.outputs.cache-hit }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: terminal/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.TERMINAL_IMAGE }}:${{ steps.meta.outputs.short_sha }}
+          cache-from: type=gha,scope=terminal
+          cache-to: type=gha,mode=max,scope=terminal
 
       - uses: docker/build-push-action@v6
         with:

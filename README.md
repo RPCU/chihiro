@@ -452,6 +452,31 @@ status still works):
   verbs: ['get']
 ```
 
+## Browser terminals
+
+A **Terminal** button on each cluster card and page opens a prompt on that
+cluster with the signed-in user's own rights, exactly those of the kubeconfig
+they can download. It only shows when the cluster itself says the user may do
+something there, and the server checks again when it is opened.
+
+The prompt is not a shell. It runs `kubectl`, `sofka`, `flux` and `sveltosctl`,
+optionally joined with `|` to `jq`, `yq`, `grep`, `sed`, `awk`, `less`, `head`,
+`tail`, `sort`, `uniq`, `wc`, `cut` and `tr`. Each session is a throwaway pod
+with no shell, no writable path and no Kubernetes identity of its own.
+
+| Config key | Env var | Default | Description |
+|---|---|---|---|
+| `terminal.image` | `CHIHIRO_TERMINAL_IMAGE` | empty (off) | Image built from `terminal/Dockerfile`. Without a tag, this build's commit is used. |
+| `terminal.namespace` | `CHIHIRO_TERMINAL_NAMESPACE` | `chihiro-terminal` | Namespace of the management cluster the pods run in. |
+
+The clusters must accept the ID token Chihiro receives: same OIDC issuer, and
+their client ID in the token's audience (with Zitadel, both apps in the same
+project). The namespace needs a deny-by-default NetworkPolicy that lets pods
+reach DNS and the clusters' API servers, a quota, and a Role giving Chihiro
+`pods` (get, list, create, delete) and `pods/exec` (get, create).
+
+People signed in before the feature was enabled must sign out and in once.
+
 ## Cluster page
 
 The dashboard shows one card per cluster: status, control plane and worker

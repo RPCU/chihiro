@@ -150,6 +150,7 @@ type OIDCProber interface {
 }
 
 type ClusterWatcher struct {
+	config      *rest.Config
 	client      dynamic.Interface
 	resolver    *capi.Resolver
 	clusterGVR  schema.GroupVersionResource
@@ -343,6 +344,7 @@ func NewClusterWatcher(kubeconfig string) (*ClusterWatcher, error) {
 	slog.Info("Initialized cluster watcher", "admin_groups", adminGroups)
 
 	return &ClusterWatcher{
+		config:         config,
 		client:         client,
 		resolver:       resolver,
 		clusterGVR:     clusterGVR,
@@ -1031,6 +1033,11 @@ func (cw *ClusterWatcher) RemoveWebSocketClient(conn *websocket.Conn) {
 
 func (cw *ClusterWatcher) GetUpgrader() *websocket.Upgrader {
 	return &cw.upgrader
+}
+
+// GetConfig returns how Chihiro reaches the management cluster.
+func (cw *ClusterWatcher) GetConfig() *rest.Config {
+	return cw.config
 }
 
 func (cw *ClusterWatcher) GetClient() dynamic.Interface {

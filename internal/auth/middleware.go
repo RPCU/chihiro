@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -85,6 +86,8 @@ func (m *Middleware) RequireAuth() gin.HandlerFunc {
 				Username: "dev",
 				Groups:   []string{"devmode", "platform-admins", "developers", "cluster-admin"},
 				IsAdmin:  true,
+				// Lets a developer try the terminals; devmode has no login.
+				IDToken: os.Getenv("CHIHIRO_DEVMODE_TOKEN"),
 			}
 			ctx := context.WithValue(c.Request.Context(), UserContextKey, devUser)
 			c.Request = c.Request.WithContext(ctx)
@@ -448,6 +451,7 @@ func (m *Middleware) HandleCallback(c *gin.Context) {
 	newSession.Values["user_email"] = user.Email
 	newSession.Values["user_username"] = user.Username
 	newSession.Values["user_groups"] = strings.Join(user.Groups, ",")
+	newSession.Values["user_id_token"] = user.IDToken
 
 	if err := newSession.Save(c.Request, c.Writer); err != nil {
 		slog.Error("Failed to save new session after authentication", "error", err)

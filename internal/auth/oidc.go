@@ -36,6 +36,9 @@ type UserInfo struct {
 	Groups   []string `json:"groups"`
 	Username string   `json:"preferred_username"`
 	IsAdmin  bool     `json:"isAdmin"`
+	// IDToken is the user's own token, for the browser terminals. It stays on
+	// the server: never serialize or log it.
+	IDToken string `json:"-"`
 }
 
 func NewOIDCProvider(config *Config, sessionStore sessions.Store) (*OIDCProvider, error) {
@@ -140,6 +143,7 @@ func (p *OIDCProvider) HandleCallback(ctx context.Context, code, state, redirect
 		Email:    claims.Email,
 		Groups:   claims.Groups,
 		Username: claims.PreferredUsername,
+		IDToken:  rawIDToken,
 	}, nil
 }
 
@@ -157,6 +161,7 @@ func (p *OIDCProvider) SaveUserSession(w http.ResponseWriter, r *http.Request, u
 	session.Values["user_email"] = user.Email
 	session.Values["user_username"] = user.Username
 	session.Values["user_groups"] = strings.Join(user.Groups, ",")
+	session.Values["user_id_token"] = user.IDToken
 
 	err = session.Save(r, w)
 	if err != nil {
@@ -186,6 +191,7 @@ func (p *OIDCProvider) GetUserFromSession(r *http.Request) (*UserInfo, error) {
 	email, _ := session.Values["user_email"].(string)
 	username, _ := session.Values["user_username"].(string)
 	groupsStr, _ := session.Values["user_groups"].(string)
+	idToken, _ := session.Values["user_id_token"].(string)
 
 	var groups []string
 	if groupsStr != "" {
@@ -200,6 +206,7 @@ func (p *OIDCProvider) GetUserFromSession(r *http.Request) (*UserInfo, error) {
 		Email:    email,
 		Username: username,
 		Groups:   groups,
+		IDToken:  idToken,
 	}, nil
 }
 

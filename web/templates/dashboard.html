@@ -10,6 +10,7 @@
     <script src="/static/theme.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
     <link rel="stylesheet" href="/static/css/dashboard.css">
 </head>
 <body>
@@ -350,10 +351,29 @@
         </div>
     </div>
 
+    <!-- Terminal -->
+    <div class="terminal-overlay" id="terminalOverlay" role="dialog" aria-modal="true" aria-label="Terminal" hidden>
+        <div class="terminal-window">
+            <div class="terminal-bar">
+                <span class="material-symbols-outlined">terminal</span>
+                <strong id="terminalTitle"></strong>
+                <span class="terminal-state" id="terminalState" role="status"></span>
+                <button type="button" class="btn btn-small btn-tonal" id="terminalAgain" onclick="connectTerminal()" hidden>Open again</button>
+                <button type="button" class="icon-btn" onclick="closeTerminal()" title="Close the terminal" aria-label="Close the terminal">
+                    <span class="material-symbols-outlined">close</span>
+                </button>
+            </div>
+            <div class="terminal-screen" id="terminalScreen"></div>
+        </div>
+    </div>
+
+    <script src="/static/vendor/xterm/xterm.js"></script>
+    <script src="/static/vendor/xterm/addon-fit.js"></script>
     <script src="/static/js/utils.js"></script>
     <script src="/static/js/state.js"></script>
     <script src="/static/js/api.js"></script>
     <script src="/static/js/websocket.js"></script>
+    <script src="/static/js/terminal.js"></script>
     <script src="/static/js/clusters.js"></script>
     <script src="/static/js/cluster-page.js"></script>
     <script src="/static/js/worker-groups.js"></script>
