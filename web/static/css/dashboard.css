@@ -2447,6 +2447,12 @@
             color: inherit;
         }
 
+        .terminal-user {
+            color: #7cc4ee;
+            font-size: 0.875rem;
+            white-space: nowrap;
+        }
+
         .terminal-state {
             flex: 1;
             min-width: 0;

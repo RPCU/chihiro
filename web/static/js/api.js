@@ -7,8 +7,11 @@ function loadUserInfo() {
     })
         .then(response => response.json())
         .then(user => {
+            user.username = user.preferred_username || user.name || user.email;
             currentUser = user;
-            document.getElementById('userName').textContent = user.username;
+            const nameEl = document.getElementById('userName');
+            nameEl.textContent = user.username;
+            nameEl.title = `Groups: ${(user.groups || []).join(', ') || 'none'}`;
             userGroups = user.groups || [];
             isAdmin = user.isAdmin || false; // Use the backend's admin determination
             console.log('User loaded:', user.username, 'Groups:', userGroups, 'IsAdmin:', isAdmin);

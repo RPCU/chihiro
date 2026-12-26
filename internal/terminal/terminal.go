@@ -188,19 +188,24 @@ func (m *Manager) podFor(req *Request, user string, lifetime time.Duration) *cor
 						corev1.ResourceMemory: resourceQuantity("512Mi"),
 					},
 				},
-				// The default /dev/shm is writable and lets programs run. With
-				// it read-only, there is nowhere to put one.
-				VolumeMounts: []corev1.VolumeMount{{Name: "shm", MountPath: "/dev/shm", ReadOnly: true}},
+				// The default /dev/shm is writable and lets programs run.
+				VolumeMounts: []corev1.VolumeMount{
+					{Name: "shm", MountPath: "/dev/shm", ReadOnly: true},
+					// What the tools remember. The program inside forbids
+					// running anything from it (terminal/sandbox.go).
+					{Name: "state", MountPath: "/state"},
+				},
 			}},
-			Volumes: []corev1.Volume{{
-				Name: "shm",
-				VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{
-					Medium:    corev1.StorageMediumMemory,
-					SizeLimit: ptr.To(resourceQuantity("1Mi")),
-				}},
-			}},
+			Volumes: []corev1.Volume{memoryVolume("shm", "1Mi"), memoryVolume("state", "32Mi")},
 		},
 	}
+}
+
+func memoryVolume(name, size string) corev1.Volume {
+	return corev1.Volume{Name: name, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{
+		Medium:    corev1.StorageMediumMemory,
+		SizeLimit: ptr.To(resourceQuantity(size)),
+	}}}
 }
 
 func (m *Manager) waitRunning(ctx context.Context, name string) error {

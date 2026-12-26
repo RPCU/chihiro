@@ -56,7 +56,7 @@ func TestPodIsLockedDown(t *testing.T) {
 		t.Fatal("not locked down")
 	}
 	for _, mount := range c.VolumeMounts {
-		if !mount.ReadOnly {
+		if !mount.ReadOnly && mount.MountPath != "/state" {
 			t.Fatalf("%s is writable", mount.MountPath)
 		}
 	}

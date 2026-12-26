@@ -462,7 +462,11 @@ something there, and the server checks again when it is opened.
 The prompt is not a shell. It runs `kubectl`, `sofka`, `flux` and `sveltosctl`,
 optionally joined with `|` to `jq`, `yq`, `grep`, `sed`, `awk`, `less`, `head`,
 `tail`, `sort`, `uniq`, `wc`, `cut` and `tr`. Each session is a throwaway pod
-with no shell, no writable path and no Kubernetes identity of its own.
+with no shell and no Kubernetes identity of its own; only the programs of the
+image can run in it (this needs Landlock in the servers' kernel).
+
+`k` is short for `kubectl` and `k9s` for `sofka`. Tab completes commands,
+options and the names of things on the cluster.
 
 | Config key | Env var | Default | Description |
 |---|---|---|---|

@@ -4,6 +4,7 @@
 //
 //	terminal hold     keeps the pod alive until it is stopped
 //	terminal session  one user's prompt, started by Chihiro with pods/exec
+//	terminal prompt   the same, once session has locked itself down
 package main
 
 import (
@@ -32,7 +33,11 @@ func main() {
 		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 		<-stop
 	case "session":
-		if err := session(); err != nil {
+		err := allowOnlyBinaries("/bin", "/bin/terminal", []string{"terminal", "prompt"})
+		fmt.Fprintf(os.Stderr, "\r\n%v\r\n", err)
+		os.Exit(1)
+	case "prompt":
+		if err := prompt(); err != nil {
 			fmt.Fprintf(os.Stderr, "\r\n%v\r\n", err)
 			os.Exit(1)
 		}
@@ -55,7 +60,7 @@ func (k keyReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func session() error {
+func prompt() error {
 	tty := int(os.Stdin.Fd())
 
 	// Ctrl+Z would stop a command with no way to resume it.
@@ -197,7 +202,8 @@ func session() error {
 func help() string {
 	return "Cluster:   " + strings.Join(clusterCommands, ", ") + "\n" +
 		"Filters:   " + strings.Join(filterCommands, ", ") + "   (join with |)\n" +
+		"Short:     k for kubectl, k9s for sofka. Tab completes commands, names and options\n" +
 		"Here:      ns <namespace> changes namespace, clear, exit\n" +
 		"Example:   kubectl get pods -A -o json | jq -r '.items[].metadata.name' | sort | less\n" +
-		"There are no files here: use kubectl apply -f - and paste, then Ctrl+D.\n"
+		"There is no editor here: use kubectl apply -f - and paste, then Ctrl+D.\n"
 }

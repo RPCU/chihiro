@@ -165,7 +165,10 @@ Keep these true:
   (`SelfSubjectRulesReview`), grants something; opening a terminal repeats the
   check on the server. The token only goes to clusters using Chihiro's issuer.
 - `pods/exec`, not `attach`: container output is collected in the logs.
-- **No shell in the image**, no writable path in the pod (`/dev/shm` included).
+- **No shell in the image.** The pod's only writable path is `/state` (in
+  memory, 32Mi: sofka's state, kubectl's cache). `terminal/sandbox.go` puts the
+  session under a Landlock rule that only lets `/bin` be executed, and refuses
+  to start without it. Never add a writable path outside that rule.
   `terminal/` starts a fixed list of commands directly. Before adding one, check
   that it cannot start other programs or bring a shell; `build-busybox.sh` fails
   when busybox holds anything but the listed filters.
