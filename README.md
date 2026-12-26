@@ -175,6 +175,7 @@ redis:
 | Key                              | Env var                      | Type     | Description                                          |
 | -------------------------------- | ---------------------------- | -------- | ---------------------------------------------------- |
 | `cluster.domain`                 | `CHIHIRO_CLUSTER_DOMAIN`     | string   | Base domain used for generated clusters.             |
+| `cluster.ca_namespace`           | `CHIHIRO_CLUSTER_CA_NAMESPACE` | string | Namespace with one ConfigMap `<namespace>.<name>` per cluster holding its public `ca.crt`. When set, Chihiro never reads Secrets. |
 | `cluster.port`                   | `CHIHIRO_CLUSTER_PORT`       | int      | API server port for generated kubeconfigs.           |
 | `cluster.available_versions`     | `CHIHIRO_AVAILABLE_VERSIONS` | []string | Selectable Kubernetes versions (comma-sep in env).   |
 | `cluster.admin_groups`           | `CHIHIRO_ADMIN_GROUPS`       | []string | OIDC groups with full access to all clusters/fields. |

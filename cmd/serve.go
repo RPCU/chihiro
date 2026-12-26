@@ -112,6 +112,9 @@ func runServer() {
 			viper.Set("cluster.limits.max_total_cp", maxCP)
 		}
 	}
+	if env := os.Getenv("CHIHIRO_CLUSTER_CA_NAMESPACE"); env != "" {
+		viper.Set("cluster.ca_namespace", env)
+	}
 	if env := os.Getenv("CHIHIRO_MCP_API_KEY"); env != "" {
 		viper.Set("mcp.api_key", env)
 	}
