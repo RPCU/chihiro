@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/sessions"
 	"github.com/spf13/viper"
 )
 
@@ -140,6 +141,32 @@ func (m *Middleware) RequireAuth() gin.HandlerFunc {
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	}
+}
+
+// secureOverHTTPS keeps the cookie off plain HTTP whenever the user signs in
+// over HTTPS, whatever the configuration says.
+func secureOverHTTPS(session *sessions.Session, redirectURL string) {
+	if strings.HasPrefix(redirectURL, "https://") {
+		session.Options.Secure = true
+	}
+}
+
+// StillSignedIn looks the request's session up again. Long connections use it
+// to end when the user signs out. A session store that cannot answer is not a
+// sign-out.
+func (m *Middleware) StillSignedIn(r *http.Request, sub string) bool {
+	if m.devmode {
+		return true
+	}
+	// A new request: sessions are cached per request.
+	again := (&http.Request{Header: r.Header}).WithContext(context.Background())
+	session, err := m.provider.store.New(again, "cluster-watcher-session")
+	if err != nil {
+		slog.Warn("Could not check whether the user is still signed in", "error", err)
+		return true
+	}
+	current, _ := session.Values["user_sub"].(string)
+	return current == sub
 }
 
 // GetUserFromContext extracts user info from request context
@@ -345,6 +372,7 @@ func (m *Middleware) HandleLogin(c *gin.Context) {
 	session.Values["oauth_state"] = state
 	session.Values["oauth_state_time"] = time.Now().Unix()
 	session.Values["oauth_redirect_url"] = redirectURL
+	secureOverHTTPS(session, redirectURL)
 	if err := session.Save(c.Request, c.Writer); err != nil {
 		slog.Error("Failed to save session with OAuth state", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
@@ -433,7 +461,8 @@ func (m *Middleware) HandleCallback(c *gin.Context) {
 		return
 	}
 
-	// Regenerate session ID to prevent session fixation
+	// End the pre-login session: whoever planted its cookie must not end up in
+	// this user's session.
 	session.Options.MaxAge = -1
 	session.Save(c.Request, c.Writer)
 
@@ -445,13 +474,23 @@ func (m *Middleware) HandleCallback(c *gin.Context) {
 		return
 	}
 
+	// The store takes the ID from the request's cookie, even for a deleted
+	// session. Without an ID it makes a new one.
+	newSession.ID = ""
+	secureOverHTTPS(newSession, redirectURL)
+
+	sealedToken, err := m.provider.sealToken(user.Sub, user.IDToken)
+	if err != nil {
+		slog.Error("Failed to protect the ID token, terminals stay off for this session", "error", err)
+	}
+
 	// Save user to new session
 	newSession.Values["user_sub"] = user.Sub
 	newSession.Values["user_name"] = user.Name
 	newSession.Values["user_email"] = user.Email
 	newSession.Values["user_username"] = user.Username
 	newSession.Values["user_groups"] = strings.Join(user.Groups, ",")
-	newSession.Values["user_id_token"] = user.IDToken
+	newSession.Values["user_id_token"] = sealedToken
 
 	if err := newSession.Save(c.Request, c.Writer); err != nil {
 		slog.Error("Failed to save new session after authentication", "error", err)

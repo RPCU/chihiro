@@ -189,17 +189,30 @@ func (s *Server) securityHeadersMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header(
 			"Content-Security-Policy",
-			"default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' ws: wss:",
+			"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "+
+				"font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'"+webSocketSource(c.Request.Host)+"; "+
+				"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		)
 		c.Header("X-Frame-Options", "DENY")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
 		c.Header("X-XSS-Protection", "1; mode=block")
-		if c.Request.TLS != nil {
+		if c.Request.TLS != nil || c.Request.Header.Get("X-Forwarded-Proto") == "https" {
 			c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
 		c.Next()
 	}
+}
+
+var hostRegex = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]+)?$`)
+
+// webSocketSource allows WebSockets to this host only. Older browsers do not
+// count them as 'self'.
+func webSocketSource(host string) string {
+	if !hostRegex.MatchString(host) {
+		return ""
+	}
+	return " ws://" + host + " wss://" + host
 }
 
 func (s *Server) requestSizeLimitMiddleware() gin.HandlerFunc {
