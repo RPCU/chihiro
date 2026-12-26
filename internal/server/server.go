@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -19,6 +20,7 @@ import (
 	"github.com/Bealvio/chihiro/internal/kubeconfig"
 	"github.com/Bealvio/chihiro/internal/mcp"
 	"github.com/Bealvio/chihiro/internal/middleware"
+	"github.com/Bealvio/chihiro/internal/terminal"
 	"github.com/Bealvio/chihiro/internal/watcher"
 )
 
@@ -33,6 +35,12 @@ type Server struct {
 	version       string
 	commit        string
 	mcpHandler    *mcp.Handler
+
+	// Set by EnableTerminals; terminals is nil when the feature is off.
+	terminals       *terminal.Manager
+	terminalAccess  *terminal.AccessChecker
+	terminalIssuer  string
+	terminalContext context.Context
 }
 
 var clusterNameRegex = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
@@ -155,6 +163,8 @@ func (s *Server) setupRoutes() {
 	protected.GET("/api/cluster/parameters", s.handleGetClusterParameters)
 	protected.GET("/api/cluster/editable", s.handleGetEditableFields)
 	protected.GET("/api/cluster/worker-group-fields", s.handleGetWorkerGroupFields)
+	protected.GET("/api/terminals", s.handleTerminals)
+	protected.GET("/api/clusters/:name/terminal", s.handleTerminal)
 	protected.GET("/ws", s.handleWebSocket)
 }
 

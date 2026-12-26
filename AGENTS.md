@@ -34,6 +34,9 @@ Module path: `github.com/Bealvio/chihiro`.
 - CAPI GVR discovery/resolution: `internal/capi/`.
 - Cluster watch + WebSocket fan-out + per-user filtering: `internal/watcher/`.
 - Kubeconfig generation (OIDC exec plugin): `internal/kubeconfig/`.
+- Browser terminals: `internal/terminal/` (session pods, access check),
+  `internal/server/terminal.go` (endpoints), `terminal/` (the program and image
+  inside the pod), `web/static/js/terminal.js`. See "Browser terminals".
 - Opt-in Sveltos add-on status (ClusterSummary watch): `internal/sveltos/`.
 - Config: `config.yaml` (all keys overridable via `CHIHIRO_*` env vars).
 - Frontend assets/templates: `web/` (`static/`, `templates/`).
@@ -143,6 +146,32 @@ Things that are correct and must not regress:
   origin checks. Entries are full origin URLs validated by exact string match.
   The configured OIDC `redirect_url` host is always implicitly trusted.
   Do not add wildcard entries.
+
+## Browser terminals
+
+Off unless `CHIHIRO_TERMINAL_IMAGE` (`terminal.image`) is set; an image without
+a tag gets this build's commit, as CI builds both images together. Sessions are
+pods in `CHIHIRO_TERMINAL_NAMESPACE` (default `chihiro-terminal`) of the
+management cluster, which must exist with a deny-by-default NetworkPolicy, a
+quota, and a Role giving Chihiro `pods` (get, list, create, delete) and
+`pods/exec` (get, create) there only.
+
+Keep these true:
+
+- **The user's own ID token is the only credential.** It is stored in the Redis
+  session, never sent to the browser, logged, put in a pod spec, argument or
+  environment. Never fall back to Chihiro's own access.
+- The button is shown only when the cluster, asked with that token
+  (`SelfSubjectRulesReview`), grants something; opening a terminal repeats the
+  check on the server. The token only goes to clusters using Chihiro's issuer.
+- `pods/exec`, not `attach`: container output is collected in the logs.
+- **No shell in the image**, no writable path in the pod (`/dev/shm` included).
+  `terminal/` starts a fixed list of commands directly. Before adding one, check
+  that it cannot start other programs or bring a shell; `build-busybox.sh` fails
+  when busybox holds anything but the listed filters.
+- Limits: 3 terminals per user, 30 minutes idle, 2 hours or the token's expiry.
+
+`CHIHIRO_DEVMODE_TOKEN` gives the devmode user a token, to try terminals locally.
 
 ## Efficiency notes
 

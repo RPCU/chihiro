@@ -112,6 +112,7 @@ function renderPageHero(cluster) {
             </div>
             <div class="hero-actions">
                 ${kubeconfigButton(cluster)}
+                ${terminalButton(cluster)}
                 ${deleteButton(cluster)}
             </div>
             <div class="kubeconfig-status" id="kubeconfig-status-${idKey}"></div>

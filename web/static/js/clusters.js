@@ -3,6 +3,7 @@
 // Update clusters display
 function updateClusters(clusters) {
     currentClustersList = clusters || [];
+    refreshTerminals();
     const container = document.getElementById('clustersContainer');
     const emptyState = document.getElementById('emptyState');
 
@@ -295,6 +296,7 @@ function renderClusterCard(cluster) {
                     <span class="material-symbols-outlined btn-icon">open_in_full</span>More details
                 </a>
                 ${kubeconfigButton(cluster)}
+                ${terminalButton(cluster)}
                 ${deleteButton(cluster, true)}
             </div>
             <div class="kubeconfig-status" id="kubeconfig-status-${idKey}"></div>

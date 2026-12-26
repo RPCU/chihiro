@@ -2402,3 +2402,71 @@
             color: var(--log-color-warning);
             background: color-mix(in srgb, var(--log-color-warning) 12%, transparent);
         }
+
+        /* Terminal: always dark, whatever the theme. */
+        .terminal-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 1100;
+            display: flex;
+            padding: 24px;
+            background: hsl(222 50% 6% / 0.7);
+        }
+
+        .terminal-overlay[hidden],
+        #terminalAgain[hidden] {
+            display: none;
+        }
+
+        body.terminal-open {
+            overflow: hidden;
+        }
+
+        .terminal-window {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid #2b3a5c;
+            border-radius: 12px;
+            background: #0d1424;
+            color: #dde5f0;
+        }
+
+        .terminal-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 8px 8px 16px;
+            border-bottom: 1px solid #2b3a5c;
+            background: #141d33;
+        }
+
+        .terminal-bar .icon-btn {
+            color: inherit;
+        }
+
+        .terminal-state {
+            flex: 1;
+            min-width: 0;
+            color: #a3b0c9;
+            font-size: 0.875rem;
+        }
+
+        .terminal-screen {
+            flex: 1;
+            min-height: 0;
+            margin: 10px 4px 10px 12px;
+        }
+
+        @media (max-width: 700px) {
+            .terminal-overlay {
+                padding: 0;
+            }
+
+            .terminal-window {
+                border: 0;
+                border-radius: 0;
+            }
+        }

@@ -643,6 +643,37 @@ func caFromKubeconfigSecret(data map[string]interface{}, keys ...string) string 
 	return ""
 }
 
+// ConnectionInfo returns the endpoint, CA and OIDC settings of a cluster whose
+// endpoint is already known. Unlike GenerateKubeconfig it never waits.
+func (g *Generator) ConnectionInfo(ctx context.Context, cluster *watcher.ClusterInfo) (*KubeconfigData, error) {
+	clusterGVR, err := g.resolver.ClusterGVR()
+	if err != nil {
+		return nil, fmt.Errorf("resolve Cluster API version: %w", err)
+	}
+	clusterObj, err := g.client.Resource(clusterGVR).Namespace(cluster.Namespace).Get(ctx, cluster.Name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("get cluster: %w", err)
+	}
+	controlPlane, err := g.getControlPlane(ctx, clusterObj)
+	if err != nil {
+		return nil, fmt.Errorf("get control plane: %w", err)
+	}
+	oidcConfig, err := g.extractOIDCConfig(controlPlane)
+	if err != nil {
+		return nil, err
+	}
+	clusterSpec, _ := clusterObj.Object["spec"].(map[string]interface{})
+	serverURL, err := g.getClusterEndpoint(cluster, clusterSpec, controlPlane)
+	if err != nil {
+		return nil, err
+	}
+	caData, err := g.getClusterCAData(ctx, cluster, controlPlane)
+	if err != nil {
+		return nil, err
+	}
+	return &KubeconfigData{ClusterName: cluster.Name, ServerURL: serverURL, CertificateData: caData, OIDCConfig: oidcConfig}, nil
+}
+
 func (g *Generator) renderKubeconfig(data *KubeconfigData) string {
 	// Build cluster configuration with the embedded CA certificate so clients
 	// can verify the API server's TLS certificate. The CA is guaranteed present

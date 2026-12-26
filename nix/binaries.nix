@@ -40,7 +40,7 @@ pkgs.buildGoModule {
     "-X github.com/Bealvio/chihiro/cmd.Commit=${commit}"
   ];
 
-  vendorHash = "sha256-K7ntN3P4m7IdkY+ONSIyFZiC2tLf1p5p9Hp7T5zfykc=";
+  vendorHash = "sha256-WBcFA5WyNkwlHgqmJEzTNmcvxhvz8mjtk+hJ1TqZq6U=";
   # Keep the go-modules store path independent of `version`: it is a
   # fixed-output derivation, so a stable name lets a binary cache serve it
   # instead of re-downloading every module on each commit.

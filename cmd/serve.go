@@ -22,6 +22,7 @@ import (
 	"github.com/Bealvio/chihiro/internal/cluster"
 	"github.com/Bealvio/chihiro/internal/server"
 	"github.com/Bealvio/chihiro/internal/sveltos"
+	"github.com/Bealvio/chihiro/internal/terminal"
 	"github.com/Bealvio/chihiro/internal/watcher"
 )
 
@@ -262,6 +263,8 @@ func runServer() {
 
 	if cs, ok := sessionStore.(*redistore.RediStore); ok {
 		cs.SetMaxAge(sessionTTL)
+		// The default 4096 bytes are too few for a session holding an ID token.
+		cs.SetMaxLength(32768)
 		cs.Options.Path = "/"
 		cs.Options.MaxAge = sessionTTL
 		cs.Options.HttpOnly = true
@@ -311,6 +314,8 @@ func runServer() {
 		sveltos.NewWatcher(clusterWatcher.GetClient(), clusterWatcher.GetResolver(), clusterWatcher.SetSveltosStatus).Start(ctx)
 	}
 
+	terminals := setupTerminals(ctx, srv, clusterWatcher, authConfig.IssuerURL)
+
 	clusterWatcher.Start(ctx)
 
 	address := fmt.Sprintf("%s:%d", host, port)
@@ -336,6 +341,10 @@ func runServer() {
 	<-quit
 
 	slog.Info("Shutting down server...")
+	cancel()
+	if terminals != nil {
+		terminals.Wait()
+	}
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
 
@@ -345,6 +354,28 @@ func runServer() {
 	}
 
 	slog.Info("Server exited successfully")
+}
+
+// setupTerminals enables the browser terminals when an image is configured. An
+// image without a tag gets this build's own commit: both are built together.
+func setupTerminals(ctx context.Context, srv *server.Server, w *watcher.ClusterWatcher, issuer string) *terminal.Manager {
+	image := getEnvOrConfig("CHIHIRO_TERMINAL_IMAGE", "terminal.image", "")
+	if image == "" {
+		slog.Info("Browser terminals disabled: no terminal image configured")
+		return nil
+	}
+	if !strings.Contains(image[strings.LastIndex(image, "/")+1:], ":") {
+		image += ":" + Commit[:min(8, len(Commit))]
+	}
+	namespace := getEnvOrConfig("CHIHIRO_TERMINAL_NAMESPACE", "terminal.namespace", "chihiro-terminal")
+	manager, err := terminal.NewManager(w.GetConfig(), namespace, image)
+	if err != nil {
+		slog.Error("Browser terminals disabled", "error", err)
+		return nil
+	}
+	srv.EnableTerminals(ctx, manager, issuer)
+	slog.Info("Browser terminals enabled", "namespace", namespace, "image", image)
+	return manager
 }
 
 // parseBool interprets common truthy string values (1, t, true, yes, on)
