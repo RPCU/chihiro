@@ -8,8 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
-	"time"
 )
 
 // binDir is a variable for the tests only.
@@ -20,6 +18,16 @@ var (
 	filterCommands  = []string{"jq", "yq", "grep", "sed", "awk", "less", "head", "tail", "sort", "uniq", "wc", "cut", "tr"}
 	builtins        = []string{"ns", "help", "clear", "exit"}
 )
+
+// aliases save typing; k9s is what many people know, sofka is what runs.
+var aliases = map[string]string{"k": "kubectl", "k9s": "sofka"}
+
+func resolve(name string) string {
+	if full, ok := aliases[name]; ok {
+		return full
+	}
+	return name
+}
 
 func allowed(name string) bool {
 	return slices.Contains(clusterCommands, name) || slices.Contains(filterCommands, name)
@@ -33,6 +41,9 @@ func childEnv() []string {
 		"COLORTERM=truecolor",
 		"LANG=C.UTF-8",
 		"KUBECONFIG=/proc/self/fd/3",
+		"KUBECACHEDIR=" + stateDir + "/kube",
+		"XDG_STATE_HOME=" + stateDir,
+		"XDG_CACHE_HOME=" + stateDir + "/cache",
 	}
 }
 
@@ -50,6 +61,7 @@ func command(ctx context.Context, args []string, kubeconfig *os.File) *exec.Cmd 
 // all of them. The names are checked before anything starts.
 func runPipeline(stages [][]string, kubeconfig, stdin, stdout, stderr *os.File) error {
 	for _, args := range stages {
+		args[0] = resolve(args[0])
 		if !allowed(args[0]) {
 			return fmt.Errorf("%s: not available here, type help for the list", args[0])
 		}
@@ -93,69 +105,4 @@ func runPipeline(stages [][]string, kubeconfig, stdin, stdout, stderr *os.File) 
 		_ = cmd.Wait()
 	}
 	return startErr
-}
-
-// complete asks the tool itself (kubectl, flux and sveltosctl all answer
-// "__complete") and returns the possible endings of the last word.
-func complete(line string, kubeconfig *os.File) (word string, options []string) {
-	stages, err := parseLine(line + "x") // the x keeps a trailing empty word
-	if err != nil || len(stages) == 0 {
-		return "", nil
-	}
-	args := stages[len(stages)-1]
-	last := len(args) - 1
-	args[last] = strings.TrimSuffix(args[last], "x")
-	word = args[last]
-
-	if last == 0 {
-		names := slices.Concat(clusterCommands, filterCommands)
-		if len(stages) == 1 {
-			names = append(names, builtins...)
-		}
-		return word, withPrefix(names, word)
-	}
-	switch args[0] {
-	case "kubectl", "flux", "sveltosctl":
-	case "ns":
-		args = []string{"kubectl", "get", "namespaces", word}
-	default:
-		return word, nil
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := command(ctx, slices.Concat(args[:1], []string{"__complete"}, args[1:]), kubeconfig).Output()
-	if err != nil {
-		return word, nil
-	}
-	var found []string
-	for l := range strings.Lines(string(out)) {
-		l = strings.TrimRight(l, "\r\n")
-		if strings.HasPrefix(l, ":") { // directive line, always last
-			break
-		}
-		name, _, _ := strings.Cut(l, "\t")
-		found = append(found, name)
-	}
-	return word, withPrefix(found, word)
-}
-
-func withPrefix(names []string, prefix string) []string {
-	var out []string
-	for _, n := range names {
-		if n != "" && strings.HasPrefix(n, prefix) {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
-func commonPrefix(names []string) string {
-	p := names[0]
-	for _, n := range names[1:] {
-		for !strings.HasPrefix(n, p) {
-			p = p[:len(p)-1]
-		}
-	}
-	return p
 }

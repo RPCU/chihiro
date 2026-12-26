@@ -53,6 +53,7 @@ function openTerminal(name, namespace) {
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
     document.getElementById('terminalTitle').textContent = name;
+    document.getElementById('terminalUser').textContent = currentUser ? `as ${currentUser.username}` : '';
     document.getElementById('terminalOverlay').hidden = false;
     document.body.classList.add('terminal-open');
     const screen = document.getElementById('terminalScreen');
