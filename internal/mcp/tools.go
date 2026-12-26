@@ -45,7 +45,7 @@ func (d *toolDeps) canModify(target *watcher.ClusterInfo) bool {
 	if !auth.CheckUserGroups(d.user.Groups, creatorGroups) {
 		return false
 	}
-	if target.Creator == d.user.Username {
+	if target.Creator != "" && target.Creator == d.user.Username {
 		return true
 	}
 	for _, ug := range d.user.Groups {

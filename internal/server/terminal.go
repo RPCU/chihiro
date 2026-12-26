@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,7 +61,7 @@ func (s *Server) terminalConnection(ctx context.Context, user *auth.UserInfo, ta
 		Cluster: target.Name,
 		Server:  info.ServerURL,
 		CAData:  info.CertificateData,
-		User:    user.Username,
+		User:    cmp.Or(user.Username, user.Name, user.Email, user.Sub),
 		Token:   user.IDToken,
 	}
 	allowed, err := s.terminalAccess.Allowed(ctx, conn)

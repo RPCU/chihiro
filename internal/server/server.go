@@ -280,7 +280,8 @@ func (s *Server) canUserModifyCluster(user *auth.UserInfo, target *watcher.Clust
 		return false
 	}
 
-	isCreator := target.Creator == user.Username
+	// Both can be empty: that is nobody's cluster, not everybody's.
+	isCreator := target.Creator != "" && target.Creator == user.Username
 	sharesGroup := false
 	for _, userGroup := range user.Groups {
 		if slices.Contains(target.Groups, userGroup) {
