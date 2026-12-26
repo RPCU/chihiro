@@ -152,6 +152,7 @@ func prompt() error {
 	}
 
 	fmt.Fprintf(screen, "Connected to \x1b[1m%s\x1b[0m as %s, with your own permissions. Type help to start.\n", conn.Cluster, conn.User)
+	fmt.Fprint(screen, whoami(kubeconfig))
 	for {
 		resize()
 		screen.SetPrompt(fmt.Sprintf("\x1b[36m%s\x1b[0m:\x1b[35m%s\x1b[0m> ", conn.Cluster, namespace))
@@ -175,6 +176,9 @@ func prompt() error {
 			continue
 		case "help":
 			fmt.Fprint(screen, help())
+			continue
+		case "whoami":
+			fmt.Fprint(screen, whoami(kubeconfig))
 			continue
 		case "ns":
 			switch {
@@ -203,7 +207,7 @@ func help() string {
 	return "Cluster:   " + strings.Join(clusterCommands, ", ") + "\n" +
 		"Filters:   " + strings.Join(filterCommands, ", ") + "   (join with |)\n" +
 		"Short:     k for kubectl, k9s for sofka. Tab completes commands, names and options\n" +
-		"Here:      ns <namespace> changes namespace, clear, exit\n" +
+		"Here:      whoami (who the cluster says you are), ns <namespace>, clear, exit\n" +
 		"Example:   kubectl get pods -A -o json | jq -r '.items[].metadata.name' | sort | less\n" +
 		"There is no editor here: use kubectl apply -f - and paste, then Ctrl+D.\n"
 }

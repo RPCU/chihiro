@@ -153,3 +153,17 @@ func TestOnlyTheAllowedFolderCanRun(t *testing.T) {
 		t.Fatalf("a program inside the folder was refused: %v %s", err, out)
 	}
 }
+
+func TestDescribeIdentity(t *testing.T) {
+	review := []byte(`{"status":{"userInfo":{"username":"https://issuer#1","groups":["kube-user","system:authenticated"]}}}`)
+	got := describeIdentity(review, "no")
+	if !strings.Contains(got, "https://issuer#1") || !strings.Contains(got, "kube-user, system:authenticated") || !strings.Contains(got, "limited") {
+		t.Fatal(got)
+	}
+	if got := describeIdentity(review, "yes"); !strings.Contains(got, "full administrator") {
+		t.Fatal(got)
+	}
+	if got := describeIdentity([]byte("oops"), "yes"); strings.Contains(got, "administrator") {
+		t.Fatal(got)
+	}
+}

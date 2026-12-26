@@ -16,7 +16,7 @@ var binDir = "/bin"
 var (
 	clusterCommands = []string{"kubectl", "sofka", "flux", "sveltosctl"}
 	filterCommands  = []string{"jq", "yq", "grep", "sed", "awk", "less", "head", "tail", "sort", "uniq", "wc", "cut", "tr"}
-	builtins        = []string{"ns", "help", "clear", "exit"}
+	builtins        = []string{"whoami", "ns", "help", "clear", "exit"}
 )
 
 // aliases save typing; k9s is what many people know, sofka is what runs.

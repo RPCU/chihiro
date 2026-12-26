@@ -79,3 +79,19 @@ func TestReadOnlyClusterBlocksMutation(t *testing.T) {
 		t.Fatal("expected read-only to block mutation even in devmode")
 	}
 }
+
+// A user without a name must not count as the creator of a cluster whose
+// creator is unknown.
+func TestUnknownCreatorIsNobody(t *testing.T) {
+	viper.Set("cluster.admin_groups", []string{"platform-admins"})
+	viper.Set("cluster.creator_groups", []string{"developers"})
+	t.Cleanup(func() {
+		viper.Set("cluster.admin_groups", nil)
+		viper.Set("cluster.creator_groups", nil)
+	})
+	s := &Server{}
+	user := &auth.UserInfo{Sub: "x", Groups: []string{"developers"}}
+	if s.canUserModifyCluster(user, &watcher.ClusterInfo{Name: "c", Namespace: "default"}) {
+		t.Fatal("anyone could modify a cluster without a creator")
+	}
+}

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -24,6 +25,7 @@ type Config struct {
 
 type OIDCProvider struct {
 	config       *Config
+	provider     *oidc.Provider
 	oauth2Config *oauth2.Config
 	verifier     *oidc.IDTokenVerifier
 	store        sessions.Store
@@ -70,6 +72,7 @@ func NewOIDCProvider(config *Config, sessionStore sessions.Store) (*OIDCProvider
 
 	return &OIDCProvider{
 		config:       config,
+		provider:     provider,
 		oauth2Config: oauth2Config,
 		verifier:     verifier,
 		store:        sessionStore,
@@ -135,16 +138,47 @@ func (p *OIDCProvider) HandleCallback(ctx context.Context, code, state, redirect
 		return nil, fmt.Errorf("authentication failed")
 	}
 
-	slog.Info("User authenticated successfully", "username", claims.PreferredUsername, "email", claims.Email, "groups", claims.Groups)
-
-	return &UserInfo{
+	user := &UserInfo{
 		Sub:      claims.Sub,
 		Name:     claims.Name,
 		Email:    claims.Email,
 		Groups:   claims.Groups,
 		Username: claims.PreferredUsername,
 		IDToken:  rawIDToken,
-	}, nil
+	}
+	p.fillProfile(ctx, user, oauth2.StaticTokenSource(token))
+
+	slog.Info("User authenticated successfully", "username", user.Username, "email", user.Email, "groups", user.Groups)
+	return user, nil
+}
+
+// fillProfile completes the names a provider leaves out of the ID token
+// (Zitadel does by default) from its userinfo endpoint. Groups are never taken
+// from there: they decide access, and only come from the verified token.
+func (p *OIDCProvider) fillProfile(ctx context.Context, user *UserInfo, token oauth2.TokenSource) {
+	if user.Username != "" && user.Name != "" && user.Email != "" {
+		return
+	}
+	info, err := p.provider.UserInfo(ctx, token)
+	if err != nil {
+		slog.Warn("Could not read the user's profile, names may be missing", "error", err)
+		return
+	}
+	if info.Subject != user.Sub {
+		slog.Error("Profile belongs to another user, ignoring it")
+		return
+	}
+	var profile struct {
+		Name              string `json:"name"`
+		PreferredUsername string `json:"preferred_username"`
+	}
+	if err := info.Claims(&profile); err != nil {
+		slog.Warn("Could not read the user's profile, names may be missing", "error", err)
+		return
+	}
+	user.Username = cmp.Or(user.Username, profile.PreferredUsername)
+	user.Name = cmp.Or(user.Name, profile.Name)
+	user.Email = cmp.Or(user.Email, info.Email)
 }
 
 func (p *OIDCProvider) SaveUserSession(w http.ResponseWriter, r *http.Request, user *UserInfo) error {

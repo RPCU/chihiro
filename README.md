@@ -465,7 +465,8 @@ optionally joined with `|` to `jq`, `yq`, `grep`, `sed`, `awk`, `less`, `head`,
 with no shell and no Kubernetes identity of its own; only the programs of the
 image can run in it (this needs Landlock in the servers' kernel).
 
-`k` is short for `kubectl` and `k9s` for `sofka`. Tab completes commands,
+On opening, and with `whoami`, it shows the user, groups and rights the cluster
+itself reports. `k` is short for `kubectl` and `k9s` for `sofka`. Tab completes commands,
 options and the names of things on the cluster.
 
 | Config key | Env var | Default | Description |
