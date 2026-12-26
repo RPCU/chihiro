@@ -195,10 +195,7 @@ func (p *OIDCProvider) SaveUserSession(w http.ResponseWriter, r *http.Request, u
 	session.Values["user_email"] = user.Email
 	session.Values["user_username"] = user.Username
 	session.Values["user_groups"] = strings.Join(user.Groups, ",")
-	session.Values["user_id_token"], err = p.sealToken(user.Sub, user.IDToken)
-	if err != nil {
-		return err
-	}
+	session.Values["user_id_token"] = user.IDToken
 
 	err = session.Save(r, w)
 	if err != nil {
@@ -228,8 +225,7 @@ func (p *OIDCProvider) GetUserFromSession(r *http.Request) (*UserInfo, error) {
 	email, _ := session.Values["user_email"].(string)
 	username, _ := session.Values["user_username"].(string)
 	groupsStr, _ := session.Values["user_groups"].(string)
-	sealedToken, _ := session.Values["user_id_token"].(string)
-	idToken := p.openToken(sub, sealedToken)
+	idToken, _ := session.Values["user_id_token"].(string)
 
 	var groups []string
 	if groupsStr != "" {

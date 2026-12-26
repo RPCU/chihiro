@@ -9,23 +9,6 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
-// escapeJs escapes a value for safe interpolation inside a single-quoted
-// JavaScript string literal embedded in an inline HTML attribute (e.g.
-// onclick="fn('...')"). It neutralizes quote breakouts, backslashes, and
-// angle brackets so attacker-controlled data (group names, etc.) cannot
-// break out of the handler or the attribute.
-function escapeJs(value) {
-    return String(value)
-        .replace(/\\/g, '\\\\')
-        .replace(/&/g, '\\x26')
-        .replace(/'/g, '\\x27')
-        .replace(/"/g, '\\x22')
-        .replace(/</g, '\\x3C')
-        .replace(/>/g, '\\x3E')
-        .replace(/\r/g, '\\r')
-        .replace(/\n/g, '\\n');
-}
-
 function getAge(createdAt) {
     const now = new Date();
     const created = new Date(createdAt);

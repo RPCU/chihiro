@@ -29,7 +29,7 @@ function refreshTerminals() {
 function terminalButton(cluster) {
     if (!terminalClusters.has(clusterKey(cluster.name, cluster.namespace))) return '';
     return `
-        <button class="btn btn-small btn-tonal" onclick="openTerminal('${escapeJs(cluster.name)}', '${escapeJs(cluster.namespace)}')"
+        <button class="btn btn-small btn-tonal" ${onClick('openTerminal', cluster.name, cluster.namespace)}
                 title="Open a terminal on this cluster, with your own permissions">
             <span class="material-symbols-outlined btn-icon">terminal</span>Terminal
         </button>`;

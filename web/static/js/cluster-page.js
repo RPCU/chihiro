@@ -120,8 +120,6 @@ function renderPageHero(cluster) {
 }
 
 function renderSummaryTiles(cluster, addons, machines) {
-    const nameJs = escapeJs(cluster.name);
-    const nsJs = escapeJs(cluster.namespace);
     const cp = replicaCounts(cluster.controlPlaneStatus, cluster.controlPlaneReplicas);
     const workers = replicaCounts(cluster.workersStatus, workerGroupsTotal(cluster));
 
@@ -130,7 +128,7 @@ function renderSummaryTiles(cluster, addons, machines) {
             label: 'Kubernetes',
             value: cluster.version || 'N/A',
             edit: canEditField(cluster, 'version')
-                ? editButton(`openEditVersionModal('${nameJs}', '${nsJs}', '${escapeJs(cluster.version || '')}')`, 'Upgrade version') : '',
+                ? editButton(onClick('openEditVersionModal', cluster.name, cluster.namespace, cluster.version || ''), 'Upgrade version') : '',
         },
         {
             label: 'Control plane',
@@ -138,7 +136,7 @@ function renderSummaryTiles(cluster, addons, machines) {
             sub: cp.ready !== null ? 'ready' : 'replicas',
             cls: meterClass(cp),
             edit: canEditField(cluster, 'controlPlaneReplicas')
-                ? editButton(`openEditControlPlaneModal('${nameJs}', '${nsJs}', ${Number(cluster.controlPlaneReplicas) || 0})`, 'Edit control plane replicas') : '',
+                ? editButton(onClick('openEditControlPlaneModal', cluster.name, cluster.namespace, Number(cluster.controlPlaneReplicas) || 0), 'Edit control plane replicas') : '',
         },
         {
             label: 'Workers',
@@ -146,7 +144,7 @@ function renderSummaryTiles(cluster, addons, machines) {
             sub: workers.ready !== null ? 'ready' : 'replicas',
             cls: meterClass(workers),
             edit: canEditField(cluster, 'workerGroups')
-                ? editButton(`openEditWorkerGroupsModal('${nameJs}', '${nsJs}')`, 'Edit worker groups') : '',
+                ? editButton(onClick('openEditWorkerGroupsModal', cluster.name, cluster.namespace), 'Edit worker groups') : '',
         },
         machines ? {
             label: 'Machines',
@@ -179,8 +177,6 @@ function meterClass(counts) {
 }
 
 function renderOverview(cluster) {
-    const nameJs = escapeJs(cluster.name);
-    const nsJs = escapeJs(cluster.namespace);
     const net = cluster.network || {};
     const ref = r => r ? `${r.kind}${r.name ? ` ${r.name}` : ''}` : '';
     const row = (label, value, opts = {}) => {
@@ -209,7 +205,7 @@ function renderOverview(cluster) {
                     <div class="panel-title">Configuration</div>
                     ${row('Worker groups', String(formatWorkerGroups(cluster.workerGroups, replicaCounts(cluster.workersStatus, workerGroupsTotal(cluster)).desired)), {
                         html: true, always: true,
-                        edit: canEditField(cluster, 'workerGroups') ? editButton(`openEditWorkerGroupsModal('${nameJs}', '${nsJs}')`, 'Edit worker groups') : '',
+                        edit: canEditField(cluster, 'workerGroups') ? editButton(onClick('openEditWorkerGroupsModal', cluster.name, cluster.namespace), 'Edit worker groups') : '',
                     })}
                     ${row('ClusterClass', cluster.clusterClass)}
                     ${row('Infrastructure', ref(cluster.infrastructureRef))}
@@ -227,7 +223,7 @@ function renderOverview(cluster) {
                 <div class="panel">
                     <div class="panel-title">
                         Access
-                        ${canEditField(cluster, 'groups') ? editButton(`openEditGroupsModal('${nameJs}', '${nsJs}', '${escapeJs((cluster.groups || []).join(','))}')`, 'Edit access groups') : ''}
+                        ${canEditField(cluster, 'groups') ? editButton(onClick('openEditGroupsModal', cluster.name, cluster.namespace, (cluster.groups || []).join(',')), 'Edit access groups') : ''}
                     </div>
                     <div class="group-chips">${renderGroupChips(cluster)}</div>
                     ${row('Created by', cluster.creator)}
@@ -240,7 +236,7 @@ function renderOverview(cluster) {
 }
 
 function copyButton(value) {
-    return `<button class="copy-btn" onclick="copyText('${escapeJs(value)}', this)" title="Copy"><span class="material-symbols-outlined">content_copy</span></button>`;
+    return `<button class="copy-btn" ${onClick('copyText', value)} title="Copy"><span class="material-symbols-outlined">content_copy</span></button>`;
 }
 
 function copyText(value, btn) {
@@ -336,7 +332,7 @@ function renderMachines(cluster) {
                 <span class="material-symbols-outlined">dns</span>Machines
                 <span class="section-counts">
                     ${data.fetchedAt ? `updated ${escapeHtml(new Date(data.fetchedAt).toLocaleTimeString())}` : ''}
-                    <button class="btn btn-text btn-xs" onclick="loadClusterPageData(this)" title="Refresh machines and add-on resources">
+                    <button class="btn btn-text btn-xs" ${onClick('loadClusterPageData')} title="Refresh machines and add-on resources">
                         <span class="material-symbols-outlined">refresh</span>
                     </button>
                 </span>

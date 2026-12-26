@@ -479,18 +479,13 @@ func (m *Middleware) HandleCallback(c *gin.Context) {
 	newSession.ID = ""
 	secureOverHTTPS(newSession, redirectURL)
 
-	sealedToken, err := m.provider.sealToken(user.Sub, user.IDToken)
-	if err != nil {
-		slog.Error("Failed to protect the ID token, terminals stay off for this session", "error", err)
-	}
-
 	// Save user to new session
 	newSession.Values["user_sub"] = user.Sub
 	newSession.Values["user_name"] = user.Name
 	newSession.Values["user_email"] = user.Email
 	newSession.Values["user_username"] = user.Username
 	newSession.Values["user_groups"] = strings.Join(user.Groups, ",")
-	newSession.Values["user_id_token"] = sealedToken
+	newSession.Values["user_id_token"] = user.IDToken
 
 	if err := newSession.Save(c.Request, c.Writer); err != nil {
 		slog.Error("Failed to save new session after authentication", "error", err)
@@ -558,7 +553,7 @@ func isPublicEndpoint(path string) bool {
 	}
 
 	for _, publicPath := range publicPaths {
-		if strings.HasPrefix(path, publicPath) {
+		if path == publicPath {
 			return true
 		}
 	}

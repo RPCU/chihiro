@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"crypto/subtle"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -45,7 +46,7 @@ func Authenticate(r *http.Request) (*MCPUser, bool) {
 		return nil, false
 	}
 
-	if token != apiKey {
+	if subtle.ConstantTimeCompare([]byte(token), []byte(apiKey)) != 1 {
 		slog.Warn("MCP authentication rejected: invalid API key")
 		return nil, false
 	}
