@@ -20,6 +20,7 @@ import (
 
 	"github.com/Bealvio/chihiro/internal/auth"
 	"github.com/Bealvio/chihiro/internal/cluster"
+	"github.com/Bealvio/chihiro/internal/lockdown"
 	"github.com/Bealvio/chihiro/internal/server"
 	"github.com/Bealvio/chihiro/internal/sveltos"
 	"github.com/Bealvio/chihiro/internal/terminal"
@@ -220,7 +221,12 @@ func runServer() {
 		os.Exit(1)
 	}
 
-	clusterManager := cluster.NewManager(clusterWatcher.GetClient(), clusterWatcher.GetClusterGVR())
+	// Without a login there is no user to make changes as.
+	ownAccount := devmode || viper.GetBool("cluster.write_with_own_account")
+	if env := os.Getenv("CHIHIRO_WRITE_WITH_OWN_ACCOUNT"); env != "" && !devmode {
+		ownAccount = parseBool(env)
+	}
+	clusterManager := cluster.NewManager(clusterWatcher.GetClient(), clusterWatcher.GetClusterGVR(), clusterWatcher.GetConfig(), ownAccount)
 
 	redisAddr := getEnvOrConfig("CHIHIRO_REDIS_ADDR", "redis.addr", "localhost:6379")
 	redisUsername := getEnvOrConfig("CHIHIRO_REDIS_USERNAME", "redis.username", "")
@@ -248,12 +254,18 @@ func runServer() {
 		}
 		redisClient.Close()
 
-		var err error
-		sessionStore, err = redistore.NewRediStore(10, "tcp", redisAddr, redisUsername, redisPassword, []byte(authConfig.SessionKey))
+		sealed, err := auth.NewSealedSessions(authConfig.SessionKey)
+		if err != nil {
+			slog.Error("Could not set up session encryption", "error", err)
+			os.Exit(1)
+		}
+		store, err := redistore.NewRediStore(10, "tcp", redisAddr, redisUsername, redisPassword, []byte(authConfig.SessionKey))
 		if err != nil {
 			slog.Error("Could not create Redis session store", "error", err)
 			os.Exit(1)
 		}
+		store.SetSerializer(sealed)
+		sessionStore = store
 	}
 
 	defer func() {
@@ -318,6 +330,16 @@ func runServer() {
 	}
 
 	terminals := setupTerminals(ctx, srv, clusterWatcher, authConfig.IssuerURL)
+
+	watcher.WarnAboutExcessRights(ctx, clusterWatcher.GetConfig(), ownAccount)
+	if devmode {
+		// A developer's kubeconfig may start a program to sign in.
+		slog.Info("Process not locked down in devmode")
+	} else if err := lockdown.Apply(); err != nil {
+		slog.Warn("Could not lock the process down, it could still start programs and change files", "error", err)
+	} else {
+		slog.Info("Process locked down: it can no longer start programs or change files")
+	}
 
 	clusterWatcher.Start(ctx)
 

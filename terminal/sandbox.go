@@ -23,9 +23,9 @@ func allowOnlyBinaries(dir, self string, args []string) error {
 	runtime.LockOSThread()
 
 	const execute = uint64(unix.LANDLOCK_ACCESS_FS_EXECUTE)
-	attr := unix.LandlockRulesetAttr{Access_fs: execute}
+	attr := unix.LandlockRulesetAttr{Handled_access_fs: execute}
 	ruleset, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET,
-		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr.Access_fs), 0)
+		uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr.Handled_access_fs), 0)
 	if errno != 0 {
 		return fmt.Errorf("this server cannot lock the terminal down: %w", errno)
 	}

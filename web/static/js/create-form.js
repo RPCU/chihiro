@@ -205,7 +205,7 @@ function renderGroupChoiceChips() {
         ? '<span class="muted">You are not in any group that can own clusters.</span>'
         : options.map((o, i) => `
             <button type="button" class="choice-chip${o.selected ? ' selected' : ''}" aria-pressed="${o.selected}"
-                    onclick="toggleGroupChoice(${i})">
+                    ${onClick('toggleGroupChoice', i)}>
                 <span class="material-symbols-outlined">${o.selected ? 'check' : 'add'}</span>${escapeHtml(o.value)}
             </button>`).join('');
 }

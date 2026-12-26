@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -470,7 +471,7 @@ func (s *Server) handleCreateCluster(c *gin.Context) {
 
 	if err := s.manager.CreateCluster(c.Request.Context(), req); err != nil {
 		slog.Error("Failed to create cluster", "username", user.Username, "cluster_name", req.Name, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		changeFailed(c, err)
 		return
 	}
 
@@ -483,6 +484,19 @@ func (s *Server) handleCreateCluster(c *gin.Context) {
 	})
 
 	slog.Info("Cluster creation API response sent", "username", user.Username, "cluster_name", req.Name, "status", "created")
+}
+
+// changeFailed reports why a cluster could not be changed. Changes are made as
+// the user, so Kubernetes may refuse one that Chihiro's own groups allow.
+func changeFailed(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, cluster.ErrSignInAgain), apierrors.IsUnauthorized(err):
+		c.JSON(http.StatusForbidden, gin.H{"error": cluster.ErrSignInAgain.Error()})
+	case apierrors.IsForbidden(err):
+		c.JSON(http.StatusForbidden, gin.H{"error": "Kubernetes does not allow you to do this: " + err.Error()})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
 }
 
 // handlePreviewCluster renders the cluster template for the supplied form values
@@ -626,7 +640,7 @@ func (s *Server) handleDeleteCluster(c *gin.Context) {
 
 	if err := s.manager.DeleteCluster(c.Request.Context(), name, namespace); err != nil {
 		slog.Error("Failed to delete cluster", "username", user.Username, "cluster_name", name, "namespace", namespace, "error", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		changeFailed(c, err)
 		return
 	}
 
@@ -957,7 +971,7 @@ func (s *Server) handleEditClusterGroups(c *gin.Context) {
 			"error",
 			err,
 		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		changeFailed(c, err)
 		return
 	}
 
@@ -1069,7 +1083,7 @@ func (s *Server) handleEditClusterNodes(c *gin.Context) {
 			"error",
 			err,
 		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		changeFailed(c, err)
 		return
 	}
 
@@ -1183,7 +1197,7 @@ func (s *Server) handleEditWorkerGroups(c *gin.Context) {
 			"error",
 			err,
 		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		changeFailed(c, err)
 		return
 	}
 
@@ -1307,7 +1321,7 @@ func (s *Server) handleEditClusterControlPlane(c *gin.Context) {
 			"error",
 			err,
 		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		changeFailed(c, err)
 		return
 	}
 
@@ -1424,7 +1438,7 @@ func (s *Server) handleEditClusterVersion(c *gin.Context) {
 			"error",
 			err,
 		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		changeFailed(c, err)
 		return
 	}
 
@@ -1528,7 +1542,7 @@ func (s *Server) handleEditClusterParameter(c *gin.Context) {
 			"error",
 			err,
 		)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		changeFailed(c, err)
 		return
 	}
 

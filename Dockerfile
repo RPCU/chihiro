@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Same layout as nix/oci.nix: /chihiro, web assets in /web (served relative to
 # the working directory /), user 1001:0, `serve --config=/config.yaml`.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev

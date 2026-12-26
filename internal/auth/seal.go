@@ -1,23 +1,25 @@
 package auth
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
-	"errors"
+	"encoding/gob"
 	"log/slog"
+
+	"github.com/gorilla/sessions"
 )
 
-// The ID token opens clusters, so the session store only ever holds it
-// encrypted, with a key it does not have.
-func (p *OIDCProvider) tokenCipher() (cipher.AEAD, error) {
-	if p.config == nil || p.config.SessionKey == "" {
-		return nil, errors.New("no session key")
-	}
-	key, err := hkdf.Key(sha256.New, []byte(p.config.SessionKey), nil, "chihiro session id token", 32)
+// SealedSessions encrypts sessions before they reach the session store. They
+// hold the user's ID token and groups, so whoever can read or write the store
+// must be able neither to use a session nor to make one up.
+type SealedSessions struct{ aead cipher.AEAD }
+
+func NewSealedSessions(sessionKey string) (*SealedSessions, error) {
+	key, err := hkdf.Key(sha256.New, []byte(sessionKey), nil, "chihiro session", 32)
 	if err != nil {
 		return nil, err
 	}
@@ -25,44 +27,39 @@ func (p *OIDCProvider) tokenCipher() (cipher.AEAD, error) {
 	if err != nil {
 		return nil, err
 	}
-	return cipher.NewGCM(block)
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	return &SealedSessions{aead: aead}, nil
 }
 
-// sealToken binds the token to its user: moved to another session, it does not
-// open.
-func (p *OIDCProvider) sealToken(sub, token string) (string, error) {
-	if token == "" {
-		return "", nil
+// Serialize ties the content to the session's ID: copied to another ID, it does
+// not open.
+func (s *SealedSessions) Serialize(session *sessions.Session) ([]byte, error) {
+	var plain bytes.Buffer
+	if err := gob.NewEncoder(&plain).Encode(session.Values); err != nil {
+		return nil, err
 	}
-	aead, err := p.tokenCipher()
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, aead.NonceSize())
+	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
-		return "", err
+		return nil, err
 	}
-	return base64.StdEncoding.EncodeToString(aead.Seal(nonce, nonce, []byte(token), []byte(sub))), nil
+	return s.aead.Seal(nonce, nonce, plain.Bytes(), []byte(session.ID)), nil
 }
 
-// openToken returns "" for anything it cannot open: the user is then signed in
-// without terminals.
-func (p *OIDCProvider) openToken(sub, sealed string) string {
-	if sealed == "" {
-		return ""
+// Deserialize leaves the session empty when it does not open. That is no error:
+// the user is simply not signed in, and can sign in again.
+func (s *SealedSessions) Deserialize(sealed []byte, session *sessions.Session) error {
+	size := s.aead.NonceSize()
+	if len(sealed) < size {
+		slog.Warn("Ignoring a session that is not ours")
+		return nil
 	}
-	raw, err := base64.StdEncoding.DecodeString(sealed)
+	plain, err := s.aead.Open(nil, sealed[:size], sealed[size:], []byte(session.ID))
 	if err != nil {
-		return ""
+		slog.Warn("Ignoring a session that does not open: from an older version, another key, or tampered with")
+		return nil
 	}
-	aead, err := p.tokenCipher()
-	if err != nil || len(raw) < aead.NonceSize() {
-		return ""
-	}
-	token, err := aead.Open(nil, raw[:aead.NonceSize()], raw[aead.NonceSize():], []byte(sub))
-	if err != nil {
-		slog.Warn("The session's ID token does not open, terminals stay off for it")
-		return ""
-	}
-	return string(token)
+	return gob.NewDecoder(bytes.NewReader(plain)).Decode(&session.Values)
 }

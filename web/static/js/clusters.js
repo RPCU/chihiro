@@ -58,9 +58,8 @@ function renderPreservingDetails(container, html) {
 }
 
 // All cluster fields originate from Kubernetes resources (names, groups,
-// creator, parameters, conditions) and must be treated as untrusted. Escape
-// for HTML text context and, separately, for the single-quoted JS string
-// literals used inside inline onclick handlers to prevent stored XSS.
+// creator, parameters, conditions) and must be treated as untrusted: escapeHtml
+// for text and attributes, onClick for the arguments of an action.
 
 // Status badges shared by the dashboard card and the cluster page.
 function clusterBadges(cluster) {
@@ -83,7 +82,7 @@ function kubeconfigButton(cluster) {
     if (cluster.apiEndpoint && cluster.kubeconfigReady) {
         return `
             <button class="btn btn-filled btn-small" id="kubeconfig-btn-${idKey}"
-                    onclick="downloadKubeconfig('${escapeJs(cluster.name)}', '${escapeJs(cluster.namespace)}')">
+                    ${onClick('downloadKubeconfig', cluster.name, cluster.namespace)}>
                 <span class="material-symbols-outlined btn-icon">download</span>Kubeconfig
             </button>`;
     }
@@ -99,21 +98,21 @@ function kubeconfigButton(cluster) {
 // deleteButton renders the delete action; compact is icon-only (cards).
 function deleteButton(cluster, compact) {
     if (!canDeleteCluster(cluster)) return '';
-    const onclick = `openDeleteModal('${escapeJs(cluster.name)}', '${escapeJs(cluster.namespace)}')`;
+    const click = onClick('openDeleteModal', cluster.name, cluster.namespace);
     if (compact) {
         return `
-        <button class="btn danger btn-small btn-icon-only" onclick="${onclick}" title="Delete cluster" aria-label="Delete cluster">
+        <button class="btn danger btn-small btn-icon-only" ${click} title="Delete cluster" aria-label="Delete cluster">
             <span class="material-symbols-outlined btn-icon">delete</span>
         </button>`;
     }
     return `
-        <button class="btn danger btn-small" onclick="${onclick}">
+        <button class="btn danger btn-small" ${click}>
             <span class="material-symbols-outlined btn-icon">delete</span>Delete
         </button>`;
 }
 
-function editButton(onclick, title) {
-    return `<button class="edit-btn" onclick="${onclick}" title="${escapeHtml(title || 'Edit')}"><span class="material-symbols-outlined">edit</span></button>`;
+function editButton(click, title) {
+    return `<button class="edit-btn" ${click} title="${escapeHtml(title || 'Edit')}"><span class="material-symbols-outlined">edit</span></button>`;
 }
 
 // Replicas. CAPI v1beta2 reports desired/ready counts in status.controlPlane
@@ -220,8 +219,6 @@ function updateFilterCounts(clusters) {
 // cluster page.
 function renderClusterCard(cluster) {
     const nameHtml = escapeHtml(cluster.name);
-    const nameJs = escapeJs(cluster.name);
-    const nsJs = escapeJs(cluster.namespace);
     const pageUrl = escapeHtml(clusterPageUrl(cluster));
     const idKey = clusterDomId(cluster.namespace, cluster.name);
 
@@ -231,7 +228,7 @@ function renderClusterCard(cluster) {
     const cp = renderReplicaMeter('Control plane',
         replicaCounts(cluster.controlPlaneStatus, cluster.controlPlaneReplicas),
         canEditField(cluster, 'controlPlaneReplicas')
-            ? editButton(`openEditControlPlaneModal('${nameJs}', '${nsJs}', ${Number(cluster.controlPlaneReplicas) || 0})`, 'Edit control plane replicas')
+            ? editButton(onClick('openEditControlPlaneModal', cluster.name, cluster.namespace, Number(cluster.controlPlaneReplicas) || 0), 'Edit control plane replicas')
             : '');
     const workers = renderReplicaMeter('Workers',
         replicaCounts(cluster.workersStatus, workerGroupsTotal(cluster)),
@@ -264,14 +261,14 @@ function renderClusterCard(cluster) {
                 <div class="detail-item">
                     <div class="detail-label">
                         Version
-                        ${canEditField(cluster, 'version') ? editButton(`openEditVersionModal('${nameJs}', '${nsJs}', '${escapeJs(cluster.version || '')}')`, 'Upgrade version') : ''}
+                        ${canEditField(cluster, 'version') ? editButton(onClick('openEditVersionModal', cluster.name, cluster.namespace, cluster.version || ''), 'Upgrade version') : ''}
                     </div>
                     <div class="detail-value">${cluster.version ? escapeHtml(cluster.version) : 'N/A'}</div>
                 </div>
                 <div class="detail-item">
                     <div class="detail-label">
                         Worker Groups
-                        ${canEditField(cluster, 'workerGroups') ? editButton(`openEditWorkerGroupsModal('${nameJs}', '${nsJs}')`, 'Edit worker groups') : ''}
+                        ${canEditField(cluster, 'workerGroups') ? editButton(onClick('openEditWorkerGroupsModal', cluster.name, cluster.namespace), 'Edit worker groups') : ''}
                     </div>
                     <div class="detail-value">${formatWorkerGroups(cluster.workerGroups, replicaCounts(cluster.workersStatus, workerGroupsTotal(cluster)).desired)}</div>
                 </div>
@@ -286,7 +283,7 @@ function renderClusterCard(cluster) {
             <div class="cluster-groups">
                 <div class="groups-label">
                     Access Groups
-                    ${canEditField(cluster, 'groups') ? editButton(`openEditGroupsModal('${nameJs}', '${nsJs}', '${escapeJs((cluster.groups || []).join(','))}')`, 'Edit access groups') : ''}
+                    ${canEditField(cluster, 'groups') ? editButton(onClick('openEditGroupsModal', cluster.name, cluster.namespace, (cluster.groups || []).join(',')), 'Edit access groups') : ''}
                 </div>
                 <div class="group-chips">${renderGroupChips(cluster)}</div>
             </div>
@@ -415,8 +412,6 @@ function renderMoreDetails(cluster, addons) {
         .sort();
     if (keys.length === 0) return '';
 
-    const nameJs = escapeJs(cluster.name);
-    const nsJs = escapeJs(cluster.namespace);
     const boolKeys = [];
     const otherKeys = [];
     keys.forEach(key => {
@@ -437,7 +432,7 @@ function renderMoreDetails(cluster, addons) {
             ? (params[key] === 'true' || params[key] === meta.trueValue)
             : (String(params[key]).toLowerCase() === 'true');
         const editBtn = editable
-            ? `<button class="edit-btn" onclick="openEditParameterModal('${nameJs}', '${nsJs}', '${escapeJs(key)}')"><span class="material-symbols-outlined">edit</span></button>`
+            ? `<button class="edit-btn" ${onClick('openEditParameterModal', cluster.name, cluster.namespace, key)}><span class="material-symbols-outlined">edit</span></button>`
             : '';
         return `<span class="bool-chip-item"><span class="param-bool ${on ? 'on' : 'off'}">${on ? 'On' : 'Off'}</span><span class="bool-chip-label">${escapeHtml(parameterLabel(key))}</span>${editBtn}${addonStatusLink(cluster, addons, key)}</span>`;
     }).join('');
@@ -450,7 +445,7 @@ function renderMoreDetails(cluster, addons) {
         const editable = canEditField(cluster, key);
         const valueHtml = escapeHtml(params[key]);
         const editBtn = editable
-            ? `<button class="edit-btn" onclick="openEditParameterModal('${nameJs}', '${nsJs}', '${escapeJs(key)}')"><span class="material-symbols-outlined">edit</span></button>`
+            ? `<button class="edit-btn" ${onClick('openEditParameterModal', cluster.name, cluster.namespace, key)}><span class="material-symbols-outlined">edit</span></button>`
             : '';
         return `
         <div class="detail-item">
@@ -669,8 +664,6 @@ function addonStatusLink(cluster, addons, key) {
 // Full add-on list for the cluster page.
 function renderAddons(cluster, addons) {
     if (!addons) return '';
-    const nameJs = escapeJs(cluster.name);
-    const nsJs = escapeJs(cluster.namespace);
 
     const body = addons.items.length === 0
         ? '<div class="addon-note">No add-on targets this cluster.</div>'
@@ -682,7 +675,7 @@ function renderAddons(cluster, addons) {
 
             const controls = a.params.map(p => {
                 const editBtn = canEditField(cluster, p.key)
-                    ? editButton(`openEditParameterModal('${nameJs}', '${nsJs}', '${escapeJs(p.key)}')`)
+                    ? editButton(onClick('openEditParameterModal', cluster.name, cluster.namespace, p.key))
                     : '';
                 return `<span class="addon-param"><span class="material-symbols-outlined">tune</span>${escapeHtml(p.label || parameterLabel(p.key))}${editBtn}</span>`;
             }).join('');
@@ -810,7 +803,7 @@ function canEditField(cluster, field) {
 }
 
 function updateCreateButtonVisibility() {
-    const createButton = document.querySelector('.btn.btn-filled[onclick="openCreateModal()"]');
+    const createButton = document.querySelector('.btn.btn-filled[data-click="openCreateModal"]');
     if (createButton) {
         if (canCreate) {
             createButton.style.display = 'inline-flex';

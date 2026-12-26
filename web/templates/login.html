@@ -19,7 +19,7 @@
         {{if .devmode}}
         <div class="login-devmode"><strong>DEVMODE</strong><br>Authentication is disabled. Do not use in production.</div>
         <a href="/auth/login" class="btn btn-filled">Enter dashboard</a>
-        <script>setTimeout(function(){ window.location.href = "/auth/login"; }, 2000);</script>
+        <script src="/static/login-devmode.js"></script>
         {{else}}
         <a href="/auth/login" class="btn btn-filled">Sign in</a>
         {{end}}

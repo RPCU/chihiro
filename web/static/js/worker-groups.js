@@ -74,7 +74,7 @@ function workerGroupRowHTML(idx, values, prefix) {
     return `
         <div class="wg-header">
             ${headerInput}
-            <button type="button" class="icon-btn danger" onclick="remove${prefix === 'create' ? 'Create' : 'Edit'}WorkerGroup(${idx})" title="Remove group" aria-label="Remove group">
+            <button type="button" class="icon-btn danger" ${onClick(prefix === 'create' ? 'removeCreateWorkerGroup' : 'removeEditWorkerGroup', idx)} title="Remove group" aria-label="Remove group">
                 <span class="material-symbols-outlined">delete</span>
             </button>
         </div>

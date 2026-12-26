@@ -519,7 +519,7 @@ func handleCreateCluster(ctx context.Context, _ *mcp.CallToolRequest, input map[
 	}, result, nil
 }
 
-func handleDeleteCluster(_ context.Context, _ *mcp.CallToolRequest, input map[string]any, deps *toolDeps) (*mcp.CallToolResult, any, error) {
+func handleDeleteCluster(ctx context.Context, _ *mcp.CallToolRequest, input map[string]any, deps *toolDeps) (*mcp.CallToolResult, any, error) {
 	name, _ := input["name"].(string)
 	if name == "" {
 		return &mcp.CallToolResult{
@@ -543,7 +543,7 @@ func handleDeleteCluster(_ context.Context, _ *mcp.CallToolRequest, input map[st
 		}, nil, nil
 	}
 
-	if err := deps.manager.DeleteCluster(context.Background(), target.Name, target.Namespace); err != nil {
+	if err := deps.manager.DeleteCluster(ctx, target.Name, target.Namespace); err != nil {
 		return &mcp.CallToolResult{
 			IsError: true,
 			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Failed to delete cluster: %v", err)}},

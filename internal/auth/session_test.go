@@ -149,11 +149,6 @@ func TestSignInSession(t *testing.T) {
 	if len(store) != 1 {
 		t.Errorf("%d sessions stored, want only the user's", len(store))
 	}
-	for _, values := range store {
-		if stored, _ := values["user_id_token"].(string); stored == "" || strings.Contains(stored, ".") {
-			t.Errorf("the token is stored in the clear: %q", stored)
-		}
-	}
 
 	if !m.StillSignedIn(request("/", cookie), "victim") || m.StillSignedIn(request("/", cookie), "other") {
 		t.Error("StillSignedIn is wrong while signed in")
@@ -164,19 +159,49 @@ func TestSignInSession(t *testing.T) {
 	}
 }
 
-func TestSealedTokenBelongsToItsUser(t *testing.T) {
-	p := &OIDCProvider{config: &Config{SessionKey: "k1"}}
-	sealed, err := p.sealToken("me", "a.b.c")
+func TestSealedSessions(t *testing.T) {
+	seal := func(key string) *SealedSessions {
+		s, err := NewSealedSessions(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	session := func(id string) *sessions.Session {
+		s := sessions.NewSession(nil, "s")
+		s.ID = id
+		return s
+	}
+	mine := session("one")
+	mine.Values["user_id_token"], mine.Values["user_groups"] = "a.b.c", "kube-admin"
+	stored, err := seal("k1").Serialize(mine)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.openToken("me", sealed); got != "a.b.c" {
-		t.Errorf("got %q", got)
+	if strings.Contains(string(stored), "a.b.c") || strings.Contains(string(stored), "kube-admin") {
+		t.Error("the session is readable in the store")
 	}
-	if p.openToken("other", sealed) != "" || (&OIDCProvider{config: &Config{SessionKey: "k2"}}).openToken("me", sealed) != "" {
-		t.Error("opens for another user or another key")
+	open := func(key, id string, data []byte) map[any]any {
+		s := session(id)
+		if err := seal(key).Deserialize(data, s); err != nil {
+			t.Error(err)
+		}
+		return s.Values
 	}
-	if p.openToken("me", "a.b.c") != "" {
-		t.Error("accepts a token that was never sealed")
+	if got := open("k1", "one", stored); got["user_id_token"] != "a.b.c" || got["user_groups"] != "kube-admin" {
+		t.Errorf("got %v", got)
+	}
+	tampered := append([]byte{}, stored...)
+	tampered[len(tampered)-1] ^= 1
+	for name, got := range map[string]map[any]any{
+		"another session": open("k1", "two", stored),
+		"another key":     open("k2", "one", stored),
+		"tampered with":   open("k1", "one", tampered),
+		"never sealed":    open("k1", "one", []byte("made up by someone with access to the store")),
+		"empty":           open("k1", "one", nil),
+	} {
+		if len(got) != 0 {
+			t.Errorf("%s: opened as %v", name, got)
+		}
 	}
 }

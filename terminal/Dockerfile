@@ -61,7 +61,7 @@ RUN base="https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}" \
 
 RUN chmod 0755 /out/bin/*
 
-FROM golang:1.26 AS launcher
+FROM golang:1.27 AS launcher
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download

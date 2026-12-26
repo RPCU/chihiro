@@ -76,7 +76,7 @@ func NewServer(w *watcher.ClusterWatcher, m *cluster.Manager, authMiddleware *au
 		manager:       m,
 		auth:          authMiddleware,
 		kubeconfigGen: kubeconfigGen,
-		router:        gin.New(),
+		router:        newRouter(),
 		stopCleanup:   make(chan struct{}),
 		devmode:       devmode,
 		version:       version,
@@ -106,6 +106,7 @@ func (s *Server) setupRoutes() {
 	s.router.Use(gin.Recovery())
 	s.router.Use(s.loggingMiddleware())
 	s.router.Use(s.securityHeadersMiddleware())
+	s.router.Use(sameOriginOnly())
 	s.router.Use(s.requestSizeLimitMiddleware())
 
 	s.router.LoadHTMLGlob("web/templates/*")
@@ -189,7 +190,7 @@ func (s *Server) securityHeadersMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header(
 			"Content-Security-Policy",
-			"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "+
+			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "+
 				"font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'"+webSocketSource(c.Request.Host)+"; "+
 				"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		)
@@ -213,6 +214,35 @@ func webSocketSource(host string) string {
 		return ""
 	}
 	return " ws://" + host + " wss://" + host
+}
+
+// newRouter believes X-Forwarded-For only from private addresses, where a
+// gateway sits. Otherwise anyone picks the address that is rate limited and logged.
+func newRouter() *gin.Engine {
+	router := gin.New()
+	proxies := viper.GetStringSlice("trusted_proxies")
+	if len(proxies) == 0 {
+		proxies = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "fc00::/7", "::1/128"}
+	}
+	if err := router.SetTrustedProxies(proxies); err != nil {
+		slog.Error("Invalid trusted_proxies, trusting none", "error", err)
+		_ = router.SetTrustedProxies(nil)
+	}
+	return router
+}
+
+// sameOriginOnly refuses changes another website asks for in the user's name,
+// also from a neighbor under the same domain, which the cookie does not stop.
+func sameOriginOnly() gin.HandlerFunc {
+	protection := http.NewCrossOriginProtection()
+	return func(c *gin.Context) {
+		if err := protection.Check(c.Request); err != nil {
+			slog.Warn("Refused a request from another site", "path", c.Request.URL.Path, "origin", c.Request.Header.Get("Origin"), "remote_addr", c.ClientIP())
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Forbidden: request from another site"})
+			return
+		}
+		c.Next()
+	}
 }
 
 func (s *Server) requestSizeLimitMiddleware() gin.HandlerFunc {

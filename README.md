@@ -176,6 +176,7 @@ redis:
 | -------------------------------- | ---------------------------- | -------- | ---------------------------------------------------- |
 | `cluster.domain`                 | `CHIHIRO_CLUSTER_DOMAIN`     | string   | Base domain used for generated clusters.             |
 | `cluster.ca_namespace`           | `CHIHIRO_CLUSTER_CA_NAMESPACE` | string | Namespace with one ConfigMap `<namespace>.<name>` per cluster holding its public `ca.crt`. When set, Chihiro never reads Secrets. |
+| `cluster.write_with_own_account` | `CHIHIRO_WRITE_WITH_OWN_ACCOUNT` | bool | Make changes with Chihiro's own account instead of the user's. Default `false`; see [Security](#security). |
 | `cluster.port`                   | `CHIHIRO_CLUSTER_PORT`       | int      | API server port for generated kubeconfigs.           |
 | `cluster.available_versions`     | `CHIHIRO_AVAILABLE_VERSIONS` | []string | Selectable Kubernetes versions (comma-sep in env).   |
 | `cluster.admin_groups`           | `CHIHIRO_ADMIN_GROUPS`       | []string | OIDC groups with full access to all clusters/fields. |
@@ -196,6 +197,29 @@ cluster:
     max_total_nodes: 10
     max_total_cp: 9
 ```
+
+### Security
+
+Chihiro protects itself, whatever it runs on:
+
+- **Changes are made as the signed-in user**, with their own ID token. Kubernetes
+  decides, and its audit log names the person. Chihiro's own account only needs to
+  read, so breaking into Chihiro does not give power over the clusters. At startup
+  it checks its own rights and warns about the ones it does not need.
+- **The process locks itself down** (Landlock, Linux 5.13 or newer): once started
+  it can neither run a program nor change a file.
+- **Sessions are encrypted** and signed before they reach Redis. Someone with
+  access to Redis can neither read, use, make up nor swap one.
+- **Requests from other websites are refused**, and the page runs no inline script.
+- `X-Forwarded-For` is only believed from private addresses, or those listed in
+  `trusted_proxies`.
+
+For the first point, the management cluster must accept Chihiro's ID tokens (same
+OIDC issuer, client ID in the audience) and the people who manage clusters need
+rights on `clusters.cluster.x-k8s.io` there. If yours cannot, set
+`cluster.write_with_own_account: true` and give Chihiro's account `create`,
+`update` and `delete` on clusters. The MCP endpoint has no signed-in user: it can
+only read unless this is set.
 
 ### Read-only clusters
 
@@ -251,6 +275,9 @@ mcp:
 ```sh
 export CHIHIRO_MCP_API_KEY="$(openssl rand -base64 32)"
 ```
+
+> The API key is not a person, so by default MCP can only read. To let it change
+> clusters, see [Security](#security).
 
 > In devmode, MCP is always enabled and authentication is skipped — no API key
 > required.

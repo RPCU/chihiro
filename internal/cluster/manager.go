@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -13,7 +14,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/yaml"
+
+	"github.com/Bealvio/chihiro/internal/auth"
 )
 
 // Cluster discovery labels.
@@ -194,14 +198,40 @@ type CreateClusterRequest struct {
 type Manager struct {
 	client     dynamic.Interface
 	clusterGVR schema.GroupVersionResource
+
+	// Changes are made with the signed-in user's own token, unless ownAccount
+	// is set. See writer.
+	config     *rest.Config
+	ownAccount bool
 }
 
-func NewManager(client dynamic.Interface, clusterGVR schema.GroupVersionResource) *Manager {
-	slog.Info("Initializing cluster manager", "clusterGVR", clusterGVR.String())
+func NewManager(client dynamic.Interface, clusterGVR schema.GroupVersionResource, config *rest.Config, ownAccount bool) *Manager {
+	slog.Info("Initializing cluster manager", "clusterGVR", clusterGVR.String(), "write_with_own_account", ownAccount)
 	return &Manager{
 		client:     client,
 		clusterGVR: clusterGVR,
+		config:     config,
+		ownAccount: ownAccount,
 	}
+}
+
+// ErrSignInAgain means there is no usable token of the user to make a change with.
+var ErrSignInAgain = errors.New("your sign-in has expired: sign out and in again, then retry")
+
+// writer returns the client every change goes through: the user's own identity,
+// so Kubernetes decides, and names the user in its audit log. Chihiro's account
+// needs no right to change anything.
+func (m *Manager) writer(ctx context.Context) (dynamic.Interface, error) {
+	if m.ownAccount {
+		return m.client, nil
+	}
+	user, ok := auth.GetUserFromContext(ctx)
+	if !ok || user.IDToken == "" {
+		return nil, ErrSignInAgain
+	}
+	config := rest.AnonymousClientConfig(m.config)
+	config.BearerToken = user.IDToken
+	return dynamic.NewForConfig(config)
 }
 
 // ValidateClusterLimits checks if creating a new cluster would exceed configured limits
@@ -644,14 +674,18 @@ func (m *Manager) buildClusterObject(ctx context.Context, req CreateClusterReque
 // CreateCluster renders the configured template for the request and creates the
 // resulting Cluster resource on the API server.
 func (m *Manager) CreateCluster(ctx context.Context, req CreateClusterRequest) error {
+	writer, err := m.writer(ctx)
+	if err != nil {
+		return err
+	}
 	cluster, namespace, err := m.buildClusterObject(ctx, req, true)
 	if err != nil {
 		return err
 	}
 
-	if _, err := m.client.Resource(m.clusterGVR).Namespace(namespace).Create(ctx, cluster, metav1.CreateOptions{}); err != nil {
+	if _, err := writer.Resource(m.clusterGVR).Namespace(namespace).Create(ctx, cluster, metav1.CreateOptions{}); err != nil {
 		slog.Error("Failed to create cluster resource", "cluster_name", req.Name, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to create cluster: %v", err)
+		return fmt.Errorf("failed to create cluster: %w", err)
 	}
 
 	slog.Info(
@@ -691,14 +725,17 @@ func (m *Manager) PreviewCluster(ctx context.Context, req CreateClusterRequest) 
 }
 
 func (m *Manager) DeleteCluster(ctx context.Context, name, namespace string) error {
+	writer, err := m.writer(ctx)
+	if err != nil {
+		return err
+	}
 	slog.Debug("Starting cluster deletion", "cluster_name", name, "namespace", namespace)
 
 	gvr := m.clusterGVR
 
-	err := m.client.Resource(gvr).Namespace(namespace).Delete(ctx, name, metav1.DeleteOptions{})
-	if err != nil {
+	if err := writer.Resource(gvr).Namespace(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
 		slog.Error("Failed to delete cluster resource", "cluster_name", name, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to delete cluster: %v", err)
+		return fmt.Errorf("failed to delete cluster: %w", err)
 	}
 
 	slog.Info("Successfully deleted cluster", "name", name, "namespace", namespace)
@@ -707,6 +744,10 @@ func (m *Manager) DeleteCluster(ctx context.Context, name, namespace string) err
 
 // UpdateClusterGroups updates the groups annotation for a cluster
 func (m *Manager) UpdateClusterGroups(ctx context.Context, clusterName, namespace, groups string) error {
+	writer, err := m.writer(ctx)
+	if err != nil {
+		return err
+	}
 	slog.Debug("Updating cluster groups", "cluster", clusterName, "namespace", namespace, "groups", groups)
 
 	gvr := m.clusterGVR
@@ -715,7 +756,7 @@ func (m *Manager) UpdateClusterGroups(ctx context.Context, clusterName, namespac
 	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
 	if err != nil {
 		slog.Error("Failed to get cluster for groups update", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %v", err)
+		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	// Update the annotations
@@ -732,10 +773,10 @@ func (m *Manager) UpdateClusterGroups(ctx context.Context, clusterName, namespac
 	annotations["chihiro.io/groups"] = groups
 
 	// Update the cluster
-	_, err = m.client.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
+	_, err = writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
 	if err != nil {
 		slog.Error("Failed to update cluster groups", "cluster", clusterName, "namespace", namespace, "groups", groups, "error", err)
-		return fmt.Errorf("failed to update cluster groups: %v", err)
+		return fmt.Errorf("failed to update cluster groups: %w", err)
 	}
 
 	slog.Info("Successfully updated cluster groups", "cluster", clusterName, "namespace", namespace, "groups", groups)
@@ -757,7 +798,7 @@ func (m *Manager) ValidateNodeCountUpdate(ctx context.Context, clusterName, name
 	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
 	if err != nil {
 		slog.Error("Failed to get cluster for node count validation", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %v", err)
+		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	// Get current node count for this cluster
@@ -853,6 +894,10 @@ func (m *Manager) ValidateNodeCountUpdate(ctx context.Context, clusterName, name
 
 // UpdateClusterNodeCount updates the number of worker nodes in a cluster
 func (m *Manager) UpdateClusterNodeCount(ctx context.Context, clusterName, namespace string, nodeCount int32) error {
+	writer, err := m.writer(ctx)
+	if err != nil {
+		return err
+	}
 	slog.Debug("Updating cluster node count", "cluster", clusterName, "namespace", namespace, "nodes", nodeCount)
 
 	if err := m.ValidateNodeCountUpdate(ctx, clusterName, namespace, nodeCount); err != nil {
@@ -864,7 +909,7 @@ func (m *Manager) UpdateClusterNodeCount(ctx context.Context, clusterName, names
 	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
 	if err != nil {
 		slog.Error("Failed to get cluster for node count update", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %v", err)
+		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	// Update the machine deployment replicas
@@ -882,10 +927,10 @@ func (m *Manager) UpdateClusterNodeCount(ctx context.Context, clusterName, names
 		}
 	}
 
-	_, err = m.client.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
+	_, err = writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
 	if err != nil {
 		slog.Error("Failed to update cluster node count", "cluster", clusterName, "namespace", namespace, "nodes", nodeCount, "error", err)
-		return fmt.Errorf("failed to update cluster: %v", err)
+		return fmt.Errorf("failed to update cluster: %w", err)
 	}
 
 	slog.Info("Successfully updated cluster node count", "cluster", clusterName, "namespace", namespace, "nodes", nodeCount)
@@ -979,6 +1024,10 @@ func (m *Manager) ValidateControlPlaneUpdate(ctx context.Context, clusterName, n
 // UpdateClusterControlPlaneReplicas updates the number of control plane
 // replicas in a cluster's topology.
 func (m *Manager) UpdateClusterControlPlaneReplicas(ctx context.Context, clusterName, namespace string, replicas int32) error {
+	writer, err := m.writer(ctx)
+	if err != nil {
+		return err
+	}
 	slog.Debug("Updating cluster control plane replicas", "cluster", clusterName, "namespace", namespace, "replicas", replicas)
 
 	if err := m.ValidateControlPlaneUpdate(ctx, clusterName, namespace, replicas); err != nil {
@@ -990,7 +1039,7 @@ func (m *Manager) UpdateClusterControlPlaneReplicas(ctx context.Context, cluster
 	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
 	if err != nil {
 		slog.Error("Failed to get cluster for control plane update", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %v", err)
+		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	// Update the control plane replicas in the topology.
@@ -1009,10 +1058,10 @@ func (m *Manager) UpdateClusterControlPlaneReplicas(ctx context.Context, cluster
 	}
 	controlPlane["replicas"] = int64(replicas)
 
-	_, err = m.client.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
+	_, err = writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
 	if err != nil {
 		slog.Error("Failed to update cluster control plane replicas", "cluster", clusterName, "namespace", namespace, "replicas", replicas, "error", err)
-		return fmt.Errorf("failed to update cluster: %v", err)
+		return fmt.Errorf("failed to update cluster: %w", err)
 	}
 
 	slog.Info("Successfully updated cluster control plane replicas", "cluster", clusterName, "namespace", namespace, "replicas", replicas)
@@ -1025,6 +1074,10 @@ func (m *Manager) UpdateClusterControlPlaneReplicas(ctx context.Context, cluster
 // "true"/"false" toggle state and the configured on/off string is written at
 // the path. The parameter must be editable and have a path configured.
 func (m *Manager) UpdateClusterParameter(ctx context.Context, clusterName, namespace, key, rawState string) error {
+	writer, err := m.writer(ctx)
+	if err != nil {
+		return err
+	}
 	slog.Debug("Updating cluster parameter", "cluster", clusterName, "namespace", namespace, "key", key)
 
 	ef, ok := GetEditableField(viper.GetString("cluster.template"), key)
@@ -1062,7 +1115,7 @@ func (m *Manager) UpdateClusterParameter(ctx context.Context, clusterName, names
 	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
 	if err != nil {
 		slog.Error("Failed to get cluster for parameter update", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %v", err)
+		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	setYAMLPath(cluster.Object, ef.Path, writeValue)
@@ -1101,9 +1154,9 @@ func (m *Manager) UpdateClusterParameter(ctx context.Context, clusterName, names
 	}
 	applyRecomputedDependents(cluster, changed)
 
-	if _, err := m.client.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{}); err != nil {
+	if _, err := writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{}); err != nil {
 		slog.Error("Failed to update cluster parameter", "cluster", clusterName, "namespace", namespace, "key", key, "error", err)
-		return fmt.Errorf("failed to update cluster: %v", err)
+		return fmt.Errorf("failed to update cluster: %w", err)
 	}
 
 	slog.Info("Successfully updated cluster parameter", "cluster", clusterName, "namespace", namespace, "key", key)
@@ -1147,7 +1200,7 @@ func (m *Manager) ValidateVersionUpgrade(ctx context.Context, clusterName, names
 	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
 	if err != nil {
 		slog.Error("Failed to get cluster for version validation", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %v", err)
+		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	// Extract current version from cluster spec
@@ -1223,6 +1276,10 @@ func isVersionNewer(version1, version2 string) bool {
 
 // UpdateClusterVersion updates the Kubernetes version of a cluster
 func (m *Manager) UpdateClusterVersion(ctx context.Context, clusterName, namespace, version string) error {
+	writer, err := m.writer(ctx)
+	if err != nil {
+		return err
+	}
 	slog.Debug("Updating cluster version", "cluster", clusterName, "namespace", namespace, "version", version)
 
 	// Validate version upgrade
@@ -1235,7 +1292,7 @@ func (m *Manager) UpdateClusterVersion(ctx context.Context, clusterName, namespa
 	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
 	if err != nil {
 		slog.Error("Failed to get cluster for version update", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %v", err)
+		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	// Update the cluster version in the topology
@@ -1251,10 +1308,10 @@ func (m *Manager) UpdateClusterVersion(ctx context.Context, clusterName, namespa
 	// node image name stay consistent with the new version.
 	applyRecomputedDependents(cluster, map[string]string{"version": version})
 
-	_, err = m.client.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
+	_, err = writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
 	if err != nil {
 		slog.Error("Failed to update cluster version", "cluster", clusterName, "namespace", namespace, "version", version, "error", err)
-		return fmt.Errorf("failed to update cluster: %v", err)
+		return fmt.Errorf("failed to update cluster: %w", err)
 	}
 
 	slog.Info("Successfully updated cluster version", "cluster", clusterName, "namespace", namespace, "version", version)
@@ -1329,6 +1386,10 @@ func GetWorkerGroups(cluster map[string]interface{}) []WorkerGroup {
 // UpdateClusterWorkerGroups replaces the full set of worker groups for a
 // cluster, updating both the Kubernetes resource and the annotation.
 func (m *Manager) UpdateClusterWorkerGroups(ctx context.Context, clusterName, namespace string, groups []WorkerGroup) error {
+	writer, err := m.writer(ctx)
+	if err != nil {
+		return err
+	}
 	slog.Debug("Updating cluster worker groups", "cluster", clusterName, "namespace", namespace, "groups", len(groups))
 
 	gvr := m.clusterGVR
@@ -1336,7 +1397,7 @@ func (m *Manager) UpdateClusterWorkerGroups(ctx context.Context, clusterName, na
 	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
 	if err != nil {
 		slog.Error("Failed to get cluster for worker groups update", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %v", err)
+		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	// Validate that at least one group has replicas >= 1.
@@ -1363,10 +1424,10 @@ func (m *Manager) UpdateClusterWorkerGroups(ctx context.Context, clusterName, na
 	}
 	cluster.SetAnnotations(annotations)
 
-	_, err = m.client.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
+	_, err = writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
 	if err != nil {
 		slog.Error("Failed to update cluster worker groups", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to update cluster: %v", err)
+		return fmt.Errorf("failed to update cluster: %w", err)
 	}
 
 	slog.Info(

@@ -46,7 +46,7 @@ Module path: `github.com/Bealvio/chihiro`.
 
 ## Tech stack
 
-Go 1.26, Gin, spf13/cobra + viper, go-oidc/v3, gorilla/sessions + websocket,
+Go 1.27 (images), Gin, spf13/cobra + viper, go-oidc/v3, gorilla/sessions + websocket,
 boj/redistore, redis/go-redis/v9, k8s.io/client-go (dynamic/unstructured).
 
 ## Build / test / verify
@@ -118,7 +118,15 @@ Things that are correct and must not regress:
 - Session cookies are `HttpOnly` + `SameSite=Lax`; HSTS set only under TLS.
 - Security headers (CSP, X-Frame-Options DENY, nosniff) applied globally.
 - Request body capped at 1MB; auth/API endpoints rate-limited per IP.
-- WebSocket `CheckOrigin` rejects empty/unknown origins.
+- WebSocket `CheckOrigin` rejects empty/unknown origins; `sameOriginOnly` refuses
+  changes requested by another site.
+- **Changes go through `Manager.writer`**, which uses the user's ID token. Never
+  write with `m.client` (Chihiro's own account), and never fall back to it.
+- `lockdown.Apply` runs before anything is served: the process cannot start
+  programs or write files afterwards. Do not add a feature that needs either.
+- The CSP has no `'unsafe-inline'` for scripts. No `onclick=`, no inline
+  `<script>`: add the action to `web/static/js/events.js` and use `data-click` or
+  `onClick(action, ...args)`.
 - Generated kubeconfigs intentionally omit the OIDC client secret — do not add
   it back into kubeconfig output. The cluster CA certificate (a public cert, not
   a secret) IS embedded as certificate-authority-data, retrieved from the CAPI
@@ -169,7 +177,7 @@ Keep these true:
   instances): cluster CAs come from published ConfigMaps. Never add a feature that
   needs `secrets` access; the CA Secrets also hold the private keys.
 - **The session is as sensitive as the terminal.** Signing in always starts a
-  session with a new ID, the ID token is stored encrypted (`internal/auth/seal.go`),
+  session with a new ID, the whole session is stored encrypted (`internal/auth/seal.go`),
   cookies are Secure over HTTPS, and a terminal ends within 20 s of signing out.
 - **No shell in the image.** The pod's only writable path is `/state` (in
   memory, 32Mi: sofka's state, kubectl's cache). `terminal/sandbox.go` puts the

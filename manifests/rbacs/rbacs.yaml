@@ -28,21 +28,10 @@ rules:
   - apiGroups: ['cluster.x-k8s.io']
     resources: ['clusters', 'machinesets', 'machines', 'machinedeployments']
     verbs: ['get', 'list', 'watch']
-  # Cluster object modification permissions (capi-system namespace only)
-  - apiGroups: ['cluster.x-k8s.io']
-    resources: ['clusters']
-    verbs: ['create', 'update', 'patch', 'delete']
-    resourceNames: []
-  # Infrastructure provider resources (AWS, Azure, vSphere, etc.)
-  - apiGroups: ['infrastructure.cluster.x-k8s.io']
-    resources: ['*']
-    verbs: ['get', 'list', 'watch']
+  # No right to change clusters: Chihiro does that as the signed-in user, unless
+  # cluster.write_with_own_account is set.
   # Control plane provider resources
   - apiGroups: ['controlplane.cluster.x-k8s.io']
-    resources: ['*']
-    verbs: ['get', 'list', 'watch']
-  # Bootstrap provider resources
-  - apiGroups: ['bootstrap.cluster.x-k8s.io']
     resources: ['*']
     verbs: ['get', 'list', 'watch']
   # Sveltos add-on status (only read when sveltos.enabled is true)

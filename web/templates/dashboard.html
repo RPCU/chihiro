@@ -32,7 +32,7 @@
                 <span class="material-symbols-outlined" style="margin-right: 4px;">description</span>
                 Documentation
             </a>
-            <button type="button" class="icon-btn" onclick="toggleTheme()" title="Switch between light and dark" aria-label="Switch between light and dark">
+            <button type="button" class="icon-btn" data-click="toggleTheme" title="Switch between light and dark" aria-label="Switch between light and dark">
                 <span class="material-symbols-outlined">contrast</span>
             </button>
             <a href="/auth/logout" class="btn btn-text">Sign out</a>
@@ -42,19 +42,19 @@
     <main class="container">
         <!-- Stats Section -->
         <div class="stats-grid" id="statsContainer">
-            <button type="button" class="stat-card" onclick="setClusterFilter({ status: 'all' })">
+            <button type="button" class="stat-card" data-click="filterStatus" data-args='["all"]'>
                 <span class="material-symbols-outlined stat-icon">developer_board</span>
                 <div><h3 id="totalClusters">0</h3><p>Clusters</p></div>
             </button>
-            <button type="button" class="stat-card ready" onclick="setClusterFilter({ status: 'ready' })">
+            <button type="button" class="stat-card ready" data-click="filterStatus" data-args='["ready"]'>
                 <span class="material-symbols-outlined stat-icon">check_circle</span>
                 <div><h3 id="readyClusters">0</h3><p>Ready</p></div>
             </button>
-            <button type="button" class="stat-card pending" onclick="setClusterFilter({ status: 'pending' })">
+            <button type="button" class="stat-card pending" data-click="filterStatus" data-args='["pending"]'>
                 <span class="material-symbols-outlined stat-icon">pending</span>
                 <div><h3 id="pendingClusters">0</h3><p>Pending</p></div>
             </button>
-            <button type="button" class="stat-card not-ready" id="issueStat" onclick="setClusterFilter({ status: 'issues' })">
+            <button type="button" class="stat-card not-ready" id="issueStat" data-click="filterStatus" data-args='["issues"]'>
                 <span class="material-symbols-outlined stat-icon">error</span>
                 <div><h3 id="issueClusters">0</h3><p>With issues</p></div>
             </button>
@@ -72,7 +72,7 @@
                     <span>Kubernetes Clusters</span>
                 </span>
                 <div style="margin-left: auto;" class="create-action">
-                    <button class="btn btn-filled" onclick="openCreateModal()">
+                    <button class="btn btn-filled" data-click="openCreateModal">
                         <span class="material-symbols-outlined" style="margin-right: 8px;">add</span>
                         Create Cluster
                     </button>
@@ -86,13 +86,13 @@
                 <label class="search-box">
                     <span class="material-symbols-outlined">search</span>
                     <input type="search" id="clusterSearch" placeholder="Search name, namespace, group, version…" autocomplete="off"
-                           oninput="setClusterFilter({ text: this.value })">
+                           data-input="filterText">
                 </label>
                 <div class="filter-chips" role="group" aria-label="Filter clusters">
-                    <button type="button" class="filter-chip active" data-filter="all" onclick="setClusterFilter({ status: 'all' })">All <span class="filter-count">0</span></button>
-                    <button type="button" class="filter-chip" data-filter="ready" onclick="setClusterFilter({ status: 'ready' })">Ready <span class="filter-count">0</span></button>
-                    <button type="button" class="filter-chip" data-filter="pending" onclick="setClusterFilter({ status: 'pending' })">Pending <span class="filter-count">0</span></button>
-                    <button type="button" class="filter-chip" data-filter="issues" onclick="setClusterFilter({ status: 'issues' })">Issues <span class="filter-count">0</span></button>
+                    <button type="button" class="filter-chip active" data-filter="all" data-click="filterStatus" data-args='["all"]'>All <span class="filter-count">0</span></button>
+                    <button type="button" class="filter-chip" data-filter="ready" data-click="filterStatus" data-args='["ready"]'>Ready <span class="filter-count">0</span></button>
+                    <button type="button" class="filter-chip" data-filter="pending" data-click="filterStatus" data-args='["pending"]'>Pending <span class="filter-count">0</span></button>
+                    <button type="button" class="filter-chip" data-filter="issues" data-click="filterStatus" data-args='["issues"]'>Issues <span class="filter-count">0</span></button>
                 </div>
             </div>
 
@@ -109,7 +109,7 @@
             <div class="empty-state" id="noMatchState" style="display: none;">
                 <span class="material-symbols-outlined">filter_alt_off</span>
                 <h3>No cluster matches</h3>
-                <p><a href="#" onclick="document.getElementById('clusterSearch').value = ''; setClusterFilter({ text: '', status: 'all' }); return false;">Clear filters</a></p>
+                <p><a href="#" data-click="clearFilters">Clear filters</a></p>
             </div>
         </div>
     </main>
@@ -122,7 +122,7 @@
         <div class="modal modal-wide modal-create" role="dialog" aria-modal="true" aria-labelledby="createModalTitle">
             <div class="modal-head">
                 <h3 id="createModalTitle">Create cluster</h3>
-                <button type="button" class="icon-btn" onclick="requestCloseCreateModal()" title="Close (Esc)" aria-label="Close">
+                <button type="button" class="icon-btn" data-click="requestCloseCreateModal" title="Close (Esc)" aria-label="Close">
                     <span class="material-symbols-outlined">close</span>
                 </button>
             </div>
@@ -135,13 +135,13 @@
                         <div class="form-group" data-field="name">
                             <label for="clusterName">Cluster name</label>
                             <input type="text" id="clusterName" required autocomplete="off" spellcheck="false"
-                                   placeholder="e.g. team-a-dev" oninput="onCreateFieldInput('name')">
+                                   placeholder="e.g. team-a-dev" data-input="onCreateFieldInput" data-args='["name"]'>
                             <small class="field-hint">Lowercase letters, digits and hyphens; starts and ends with a letter or digit.</small>
                             <small class="field-error" id="clusterNameError"></small>
                         </div>
                         <div class="form-group" data-field="version">
                             <label for="clusterVersion">Kubernetes version</label>
-                            <select id="clusterVersion" required onchange="onCreateFieldInput('version')">
+                            <select id="clusterVersion" required data-change="onCreateFieldInput" data-args='["version"]'>
                                 <option value="">Select version...</option>
                             </select>
                             <small class="field-error" id="clusterVersionError"></small>
@@ -154,17 +154,17 @@
                     <div class="form-group" data-field="controlPlane">
                         <label for="clusterControlPlaneReplicas">Control plane replicas</label>
                         <div class="stepper">
-                            <button type="button" class="stepper-btn" onclick="stepControlPlane(-1)" aria-label="Fewer control plane replicas"><span class="material-symbols-outlined">remove</span></button>
-                            <input type="number" id="clusterControlPlaneReplicas" min="1" value="3" required oninput="onCreateFieldInput('controlPlane')">
-                            <button type="button" class="stepper-btn" onclick="stepControlPlane(1)" aria-label="More control plane replicas"><span class="material-symbols-outlined">add</span></button>
+                            <button type="button" class="stepper-btn" data-click="stepControlPlane" data-args='[-1]' aria-label="Fewer control plane replicas"><span class="material-symbols-outlined">remove</span></button>
+                            <input type="number" id="clusterControlPlaneReplicas" min="1" value="3" required data-input="onCreateFieldInput" data-args='["controlPlane"]'>
+                            <button type="button" class="stepper-btn" data-click="stepControlPlane" data-args='[1]' aria-label="More control plane replicas"><span class="material-symbols-outlined">add</span></button>
                         </div>
                         <small class="field-hint">Use an odd number (1, 3, 5) so etcd keeps quorum.</small>
                         <small class="field-error" id="clusterControlPlaneReplicasError"></small>
                     </div>
                     <div class="form-group" data-field="workers">
                         <label>Worker groups <span class="label-aside" id="workerTotal"></span></label>
-                        <div id="createWorkerGroups" oninput="onCreateFieldInput('workers')" onchange="onCreateFieldInput('workers')"></div>
-                        <button type="button" class="btn btn-text btn-small" onclick="addCreateWorkerGroup(defaultWorkerGroupValues()); onCreateFieldInput('workers')">
+                        <div id="createWorkerGroups" data-input="onCreateFieldInput" data-args='["workers"]' data-change="onCreateFieldInput" data-args='["workers"]'></div>
+                        <button type="button" class="btn btn-text btn-small" data-click="addCreateWorkerGroup">
                             <span class="material-symbols-outlined btn-icon">add</span>Add group
                         </button>
                         <small class="field-error" id="createWorkerGroupsError"></small>
@@ -174,7 +174,7 @@
 
                 <section class="form-section" id="createOptionsSection">
                     <h4 class="form-section-title"><span class="step">3</span>Options</h4>
-                    <div id="dynamicParamsContainer" onchange="updateCreateSummary()"></div>
+                    <div id="dynamicParamsContainer" data-change="updateCreateSummary"></div>
                 </section>
 
                 <section class="form-section">
@@ -189,7 +189,7 @@
                     </div>
                     <div class="form-group" id="groupsTextSection" style="display: none;" data-field="groups">
                         <label for="clusterGroupsText">Access groups</label>
-                        <input type="text" id="clusterGroupsText" placeholder="dev-team, platform-admin" oninput="onCreateFieldInput('groups')">
+                        <input type="text" id="clusterGroupsText" placeholder="dev-team, platform-admin" data-input="onCreateFieldInput" data-args='["groups"]'>
                         <small class="field-hint">Comma-separated. As an admin you can assign any group.</small>
                         <div class="choice-chips preview" id="clusterGroupsTextPreview"></div>
                         <small class="field-error" id="clusterGroupsTextError"></small>
@@ -198,8 +198,8 @@
 
                 <div class="form-actions">
                     <div class="form-summary" id="createSummary" aria-live="polite"></div>
-                    <button type="button" class="btn btn-text" onclick="requestCloseCreateModal()">Cancel</button>
-                    <button type="button" class="btn btn-tonal" onclick="previewClusterYaml(this)">
+                    <button type="button" class="btn btn-text" data-click="requestCloseCreateModal">Cancel</button>
+                    <button type="button" class="btn btn-tonal" data-click="previewClusterYaml">
                         <span class="material-symbols-outlined btn-icon">visibility</span>Preview YAML
                     </button>
                     <button type="submit" class="btn btn-filled">Create cluster</button>
@@ -217,8 +217,8 @@
             </p>
             <pre id="previewYamlContent" class="yaml-preview"></pre>
             <div class="form-actions">
-                <button type="button" class="btn btn-text" onclick="closePreviewYamlModal()">Close</button>
-                <button type="button" class="btn btn-tonal" onclick="copyPreviewYaml(this)">
+                <button type="button" class="btn btn-text" data-click="closePreviewYamlModal">Close</button>
+                <button type="button" class="btn btn-tonal" data-click="copyPreviewYaml">
                     <span class="material-symbols-outlined" style="font-size: 1.1rem; margin-right: 4px;">content_copy</span>
                     Copy
                 </button>
@@ -243,7 +243,7 @@
                     <input type="text" id="editClusterGroupsText" placeholder="dev-team,platform-admin">
                 </div>
                 <div class="form-actions">
-                    <button type="button" class="btn btn-text" onclick="closeEditGroupsModal()">Cancel</button>
+                    <button type="button" class="btn btn-text" data-click="closeEditGroupsModal">Cancel</button>
                     <button type="submit" class="btn btn-filled">Save Changes</button>
                 </div>
             </form>
@@ -259,7 +259,7 @@
                 <div class="form-group">
                     <label>Worker Groups</label>
                     <div id="editWorkerGroupsList"></div>
-                    <button type="button" class="btn btn-text btn-small" onclick="addEditWorkerGroup()" style="margin-top: 8px;">
+                    <button type="button" class="btn btn-text btn-small" data-click="addEditWorkerGroup" style="margin-top: 8px;">
                         <span class="material-symbols-outlined" style="font-size: 1.1rem; margin-right: 4px;">add</span>
                         Add Group
                     </button>
@@ -268,7 +268,7 @@
                     Loading limits...
                 </small>
                 <div class="form-actions">
-                    <button type="button" class="btn btn-text" onclick="closeEditWorkerGroupsModal()">Cancel</button>
+                    <button type="button" class="btn btn-text" data-click="closeEditWorkerGroupsModal">Cancel</button>
                     <button type="submit" class="btn btn-filled">Update Worker Groups</button>
                 </div>
             </form>
@@ -289,7 +289,7 @@
                     </small>
                 </div>
                 <div class="form-actions">
-                    <button type="button" class="btn btn-text" onclick="closeEditControlPlaneModal()">Cancel</button>
+                    <button type="button" class="btn btn-text" data-click="closeEditControlPlaneModal">Cancel</button>
                     <button type="submit" class="btn btn-filled">Update Control Plane</button>
                 </div>
             </form>
@@ -314,7 +314,7 @@
                 </div>
                 <div id="editVersionDependents" style="display: none; margin-bottom: 16px;"></div>
                 <div class="form-actions">
-                    <button type="button" class="btn btn-text" onclick="closeEditVersionModal()">Cancel</button>
+                    <button type="button" class="btn btn-text" data-click="closeEditVersionModal">Cancel</button>
                     <button type="submit" class="btn btn-filled">Upgrade Version</button>
                 </div>
             </form>
@@ -331,7 +331,7 @@
                 <small id="editParameterDescription" style="color: var(--md-sys-color-on-surface-variant); font-size: 0.8rem; display: block; margin-bottom: 16px;"></small>
                 <div id="editParameterImplied" style="display: none; margin-bottom: 16px;"></div>
                 <div class="form-actions">
-                    <button type="button" class="btn btn-text" onclick="closeEditParameterModal()">Cancel</button>
+                    <button type="button" class="btn btn-text" data-click="closeEditParameterModal">Cancel</button>
                     <button type="submit" class="btn btn-filled">Save</button>
                 </div>
             </form>
@@ -345,8 +345,8 @@
             <p>Are you sure you want to delete cluster <strong id="deleteClusterName"></strong>?</p>
             <p style="color: var(--md-sys-color-error); font-size: 0.9rem; margin-bottom: 32px; position: relative; z-index: 2;">This action cannot be undone.</p>
             <div style="display: flex; gap: 16px; justify-content: flex-end;">
-                <button type="button" class="btn btn-text" onclick="closeDeleteModal()">Cancel</button>
-                <button type="button" class="btn danger" onclick="confirmDelete(this)">Delete Cluster</button>
+                <button type="button" class="btn btn-text" data-click="closeDeleteModal">Cancel</button>
+                <button type="button" class="btn danger" data-click="confirmDelete">Delete Cluster</button>
             </div>
         </div>
     </div>
@@ -359,8 +359,8 @@
                 <strong id="terminalTitle"></strong>
                 <span class="terminal-user" id="terminalUser"></span>
                 <span class="terminal-state" id="terminalState" role="status"></span>
-                <button type="button" class="btn btn-small btn-tonal" id="terminalAgain" onclick="connectTerminal()" hidden>Open again</button>
-                <button type="button" class="icon-btn" onclick="closeTerminal()" title="Close the terminal" aria-label="Close the terminal">
+                <button type="button" class="btn btn-small btn-tonal" id="terminalAgain" data-click="connectTerminal" hidden>Open again</button>
+                <button type="button" class="icon-btn" data-click="closeTerminal" title="Close the terminal" aria-label="Close the terminal">
                     <span class="material-symbols-outlined">close</span>
                 </button>
             </div>
@@ -371,6 +371,7 @@
     <script src="/static/vendor/xterm/xterm.js"></script>
     <script src="/static/vendor/xterm/addon-fit.js"></script>
     <script src="/static/js/utils.js"></script>
+    <script src="/static/js/events.js"></script>
     <script src="/static/js/state.js"></script>
     <script src="/static/js/api.js"></script>
     <script src="/static/js/websocket.js"></script>
