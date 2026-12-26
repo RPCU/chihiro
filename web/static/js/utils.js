@@ -17,6 +17,7 @@ function escapeHtml(value) {
 function escapeJs(value) {
     return String(value)
         .replace(/\\/g, '\\\\')
+        .replace(/&/g, '\\x26')
         .replace(/'/g, '\\x27')
         .replace(/"/g, '\\x22')
         .replace(/</g, '\\x3C')

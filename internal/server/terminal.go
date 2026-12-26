@@ -26,6 +26,9 @@ const (
 	terminalIdle      = 30 * time.Minute
 	terminalWriteWait = 10 * time.Second
 	terminalMaxInput  = 1 << 20
+
+	// How soon a terminal ends after its user signed out.
+	terminalSessionCheck = 20 * time.Second
 )
 
 // EnableTerminals turns the browser terminals on. issuer is Chihiro's own OIDC
@@ -143,6 +146,21 @@ func (s *Server) handleTerminal(c *gin.Context) {
 	browser := newTerminalSocket(ws, cancel)
 	go browser.readLoop()
 	go browser.pingLoop(ctx)
+	go func() {
+		ticker := time.NewTicker(terminalSessionCheck)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if !s.auth.StillSignedIn(c.Request, user.Sub) {
+					cancel(errTerminalSignedOut)
+					return
+				}
+			}
+		}
+	}()
 	// Nothing below reads the socket, so a user who leaves is noticed here.
 	go func() {
 		<-ctx.Done()
@@ -159,6 +177,8 @@ func (s *Server) handleTerminal(c *gin.Context) {
 	switch cause := context.Cause(ctx); {
 	case errors.Is(cause, errTerminalIdle):
 		reason = "Closed after 30 minutes without typing."
+	case errors.Is(cause, errTerminalSignedOut):
+		reason = "You are signed out. Sign in again to continue."
 	case errors.Is(cause, errTerminalLeft):
 		reason = "Browser closed."
 	case cause != nil:
@@ -178,6 +198,8 @@ func (s *Server) handleTerminal(c *gin.Context) {
 var (
 	errTerminalIdle = errors.New("idle")
 	errTerminalLeft = errors.New("the browser left")
+
+	errTerminalSignedOut = errors.New("signed out")
 )
 
 type terminalSocket struct {
