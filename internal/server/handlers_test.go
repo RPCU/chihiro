@@ -115,6 +115,9 @@ func testServer(t *testing.T, clusters ...map[string]any) (*Server, *fakeKuberne
 		"workergroups":         map[string]any{"editable": true, "path": "spec.topology.workers.machineDeployments"},
 		"groups":               editable,
 	})
+	viper.Set("cluster.parameters", map[string]any{
+		"workers": map[string]any{"editable": true, "type": "number", "path": "spec.topology.workers.machineDeployments[0].replicas"},
+	})
 	t.Cleanup(viper.Reset)
 	w, err := watcher.NewClusterWatcher(kubeconfig)
 	if err != nil {
@@ -131,7 +134,7 @@ func testServer(t *testing.T, clusters ...map[string]any) (*Server, *fakeKuberne
 func call(handler gin.HandlerFunc, name, body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
+	c.Request = httptest.NewRequest(http.MethodPut, "/?namespace=mgmt", strings.NewReader(body))
 	user := &auth.UserInfo{Sub: "1", Username: "someone", Groups: []string{"team"}}
 	c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), auth.UserContextKey, user))
 	c.Params = gin.Params{{Key: "name", Value: name}}
@@ -153,5 +156,43 @@ func TestScalingUsesTheNamespaceAsked(t *testing.T) {
 	}
 	if len(kube.written) != 2 || kube.written[0] != "mgmt/b" || kube.written[1] != "mgmt/b" {
 		t.Errorf("changed %v", kube.written)
+	}
+}
+
+// Every way to grow a cluster counts against the limits, and counts what is
+// really written.
+func TestLimitsHoldForEdits(t *testing.T) {
+	s, kube := testServer(t, testCluster("mgmt", "a", 2, 2), testCluster("mgmt", "b", 4))
+	viper.Set("cluster.limits.max_total_nodes", 10)
+	viper.Set("cluster.limits.max_total_cp", 4)
+	for name, test := range map[string]struct {
+		handler gin.HandlerFunc
+		body    string
+	}{
+		"nodes, set on both groups": {s.handleEditClusterNodes, `"nodes":4`},
+		"control plane":             {s.handleEditClusterControlPlane, `"controlPlaneReplicas":5`},
+		"as a parameter":            {s.handleEditClusterParameter, `"key":"workers","value":"9"`},
+		"worker groups":             {s.handleEditWorkerGroups, `"workerGroups":[{"name":"w","class":"c","replicas":7}]`},
+		"two names for one number":  {s.handleEditWorkerGroups, `"workerGroups":[{"name":"w","class":"c","replicas":7,"Replicas":1}]`},
+		"numbers that overflow": {
+			s.handleEditWorkerGroups,
+			`"workerGroups":[{"name":"w","class":"c","replicas":2147483647},{"name":"x","class":"c","replicas":2147483647}]`,
+		},
+		"negative": {s.handleEditWorkerGroups, `"workerGroups":[{"name":"w","class":"c","replicas":20},{"name":"x","class":"c","replicas":-19}]`},
+	} {
+		if w := call(test.handler, "a", `{"namespace":"mgmt",`+test.body+`}`); w.Code == http.StatusOK {
+			t.Errorf("%s: went over the limit", name)
+		}
+	}
+	if len(kube.written) != 0 {
+		t.Errorf("changed %v", kube.written)
+	}
+
+	if w := call(s.handleEditWorkerGroups, "a", `{"namespace":"mgmt","workerGroups":[{"name":"w","class":"c","replicas":6}]}`); w.Code != http.StatusOK {
+		t.Errorf("within the limit: %d %s", w.Code, w.Body)
+	}
+	viper.Set("cluster.limits.max_total_nodes", 5)
+	if w := call(s.handleEditWorkerGroups, "a", `{"namespace":"mgmt","workerGroups":[{"name":"w","class":"c","replicas":5}]}`); w.Code != http.StatusOK {
+		t.Errorf("a fleet over the limit must be able to shrink: %d %s", w.Code, w.Body)
 	}
 }

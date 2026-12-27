@@ -234,145 +234,95 @@ func (m *Manager) writer(ctx context.Context) (dynamic.Interface, error) {
 	return dynamic.NewForConfig(config)
 }
 
-// ValidateClusterLimits checks if creating a new cluster would exceed configured limits
-func (m *Manager) ValidateClusterLimits(ctx context.Context, newClusterNodes, newClusterCPReplicas int32) error {
-	maxClusters := viper.GetInt("cluster.limits.max_clusters")
-	maxTotalNodes := viper.GetInt("cluster.limits.max_total_nodes")
-	maxTotalCP := viper.GetInt("cluster.limits.max_total_cp")
-
-	// If limits are not configured or are 0, skip validation
-	if maxClusters <= 0 && maxTotalNodes <= 0 && maxTotalCP <= 0 {
-		slog.Debug("No cluster limits configured, skipping validation")
-		return nil
-	}
-
-	// Get current cluster count and total nodes (only Chihiro-managed clusters)
-	gvr := m.clusterGVR
-
-	// Filter to only the clusters chihiro provisions. Read-only clusters are
-	// owned by another tool, so they do not consume the configured quota.
-	list, err := m.client.Resource(gvr).List(ctx, metav1.ListOptions{
-		LabelSelector: MutableSelector,
-	})
-	if err != nil {
-		slog.Error("Failed to list Chihiro-managed clusters for limits validation", "error", err)
-		return fmt.Errorf("failed to validate cluster limits: %v", err)
-	}
-
-	currentClusters := len(list.Items)
-	currentTotalNodes := int32(0)
-	currentTotalCP := int32(0)
-
-	// Calculate current total nodes from Chihiro-managed clusters only
-	for _, item := range list.Items {
-		clusterName := item.GetName()
-		if spec, ok := item.Object["spec"].(map[string]interface{}); ok {
-			if topology, ok := spec["topology"].(map[string]interface{}); ok {
-				// Count control plane replicas
-				if controlPlane, ok := topology["controlPlane"].(map[string]interface{}); ok {
-					currentTotalCP += parseReplicas(controlPlane["replicas"], clusterName)
-				}
-				if workers, ok := topology["workers"].(map[string]interface{}); ok {
-					if machineDeployments, ok := workers["machineDeployments"].([]interface{}); ok {
-						for _, md := range machineDeployments {
-							if mdMap, ok := md.(map[string]interface{}); ok {
-								currentTotalNodes += parseReplicas(mdMap["replicas"], clusterName)
-							}
-						}
-					}
-				}
-			}
+// checkLimits refuses a cluster, new or changed, that takes the fleet over the
+// configured limits. It counts the object that is about to be written rather
+// than the request, so nothing in between can make the two differ. Read-only
+// clusters are owned by another tool and do not count.
+func (m *Manager) checkLimits(ctx context.Context, wanted *unstructured.Unstructured) error {
+	for _, md := range machineDeployments(wanted.Object) {
+		if parseReplicas(md["replicas"], wanted.GetName()) < 0 {
+			return errors.New("a worker group cannot have a negative number of replicas")
 		}
 	}
 
-	slog.Debug(
-		"Validating cluster limits (Chihiro-managed only)",
-		"current_clusters",
-		currentClusters,
-		"max_clusters",
-		maxClusters,
-		"current_nodes",
-		currentTotalNodes,
-		"max_nodes",
-		maxTotalNodes,
-		"current_cp",
-		currentTotalCP,
-		"max_cp",
-		maxTotalCP,
-		"new_cluster_nodes",
-		newClusterNodes,
-		"new_cluster_cp",
-		newClusterCPReplicas,
-	)
-
-	if maxClusters > 0 && currentClusters >= maxClusters {
-		slog.Warn("Cluster creation blocked: cluster limit exceeded", "current_clusters", currentClusters, "max_clusters", maxClusters)
-		return fmt.Errorf("cluster limit exceeded: current %d, maximum %d clusters allowed", currentClusters, maxClusters)
+	maxClusters := viper.GetInt64("cluster.limits.max_clusters")
+	maxNodes := viper.GetInt64("cluster.limits.max_total_nodes")
+	maxCP := viper.GetInt64("cluster.limits.max_total_cp")
+	if maxClusters <= 0 && maxNodes <= 0 && maxCP <= 0 {
+		return nil
 	}
 
-	// Check total nodes limit
-	totalAfterCreation := currentTotalNodes + newClusterNodes
-	if maxTotalNodes > 0 && totalAfterCreation > int32(maxTotalNodes) {
-		slog.Warn(
-			"Cluster creation blocked: total node limit would be exceeded",
-			"current_nodes",
-			currentTotalNodes,
-			"new_nodes",
-			newClusterNodes,
-			"total_would_be",
-			totalAfterCreation,
-			"max_nodes",
-			maxTotalNodes,
-		)
-		return fmt.Errorf(
-			"total node limit exceeded: current %d nodes, adding %d would result in %d nodes (maximum %d allowed)",
-			currentTotalNodes,
-			newClusterNodes,
-			totalAfterCreation,
-			maxTotalNodes,
-		)
+	list, err := m.client.Resource(m.clusterGVR).List(ctx, metav1.ListOptions{LabelSelector: MutableSelector})
+	if err != nil {
+		slog.Error("Failed to list Chihiro-managed clusters for limits validation", "error", err)
+		return fmt.Errorf("failed to validate cluster limits: %w", err)
 	}
-
-	// Check total control plane replicas limit
-	cpAfterCreation := currentTotalCP + newClusterCPReplicas
-	if maxTotalCP > 0 && cpAfterCreation > int32(maxTotalCP) {
-		slog.Warn(
-			"Cluster creation blocked: total control plane limit would be exceeded",
-			"current_cp",
-			currentTotalCP,
-			"new_cp",
-			newClusterCPReplicas,
-			"total_would_be",
-			cpAfterCreation,
-			"max_cp",
-			maxTotalCP,
-		)
-		return fmt.Errorf(
-			"total control plane limit exceeded: current %d control plane replicas, adding %d would result in %d (maximum %d allowed)",
-			currentTotalCP,
-			newClusterCPReplicas,
-			cpAfterCreation,
-			maxTotalCP,
-		)
+	var otherNodes, otherCP, oldNodes, oldCP int64
+	others, exists := int64(0), false
+	for i := range list.Items {
+		item := &list.Items[i]
+		nodes, cp := clusterSize(item)
+		if item.GetName() == wanted.GetName() && item.GetNamespace() == wanted.GetNamespace() {
+			oldNodes, oldCP, exists = nodes, cp, true
+			continue
+		}
+		others++
+		otherNodes += nodes
+		otherCP += cp
 	}
+	nodes, cp := clusterSize(wanted)
 
-	slog.Debug("Cluster limits validation passed")
-	return nil
+	// A fleet already over a limit, for example since it was lowered, can still
+	// shrink.
+	var refusal error
+	switch {
+	case !exists && maxClusters > 0 && others >= maxClusters:
+		refusal = fmt.Errorf("cluster limit exceeded: current %d, maximum %d clusters allowed", others, maxClusters)
+	case maxNodes > 0 && nodes > oldNodes && otherNodes+nodes > maxNodes:
+		refusal = fmt.Errorf("total node limit exceeded: %d worker nodes here and %d in other clusters, maximum %d allowed", nodes, otherNodes, maxNodes)
+	case maxCP > 0 && cp > oldCP && otherCP+cp > maxCP:
+		refusal = fmt.Errorf("total control plane limit exceeded: %d replicas here and %d in other clusters, maximum %d allowed", cp, otherCP, maxCP)
+	}
+	if refusal != nil {
+		slog.Warn("Change blocked by the cluster limits", "cluster", wanted.GetName(), "namespace", wanted.GetNamespace(), "reason", refusal)
+	}
+	return refusal
 }
 
-// parseReplicas extracts a replica count from an unstructured field that may be
-// any of the numeric types returned by the dynamic client (int64, float64,
-// int32, int). Returns 0 if the value is missing or of an unexpected type.
-func parseReplicas(value interface{}, clusterName string) int32 {
+// clusterSize returns the worker nodes and control plane replicas a Cluster asks for.
+func clusterSize(cluster *unstructured.Unstructured) (nodes, controlPlane int64) {
+	for _, md := range machineDeployments(cluster.Object) {
+		nodes += parseReplicas(md["replicas"], cluster.GetName())
+	}
+	replicas, _, _ := unstructured.NestedFieldNoCopy(cluster.Object, "spec", "topology", "controlPlane", "replicas")
+	return nodes, parseReplicas(replicas, cluster.GetName())
+}
+
+func machineDeployments(cluster map[string]interface{}) []map[string]interface{} {
+	field, _, _ := unstructured.NestedFieldNoCopy(cluster, "spec", "topology", "workers", "machineDeployments")
+	list, _ := field.([]interface{})
+	found := make([]map[string]interface{}, 0, len(list))
+	for _, item := range list {
+		if md, ok := item.(map[string]interface{}); ok {
+			found = append(found, md)
+		}
+	}
+	return found
+}
+
+// parseReplicas extracts a replica count from an unstructured field: int64 from
+// the API, float64 from a rendered template. Returns 0 if the value is missing
+// or of an unexpected type.
+func parseReplicas(value interface{}, clusterName string) int64 {
 	switch v := value.(type) {
 	case int64:
-		return int32(v)
-	case float64:
-		return int32(v)
-	case int32:
 		return v
+	case float64:
+		return int64(v)
+	case int32:
+		return int64(v)
 	case int:
-		return int32(v)
+		return int64(v)
 	case nil:
 		return 0
 	default:
@@ -383,7 +333,7 @@ func parseReplicas(value interface{}, clusterName string) int32 {
 
 // CountControlPlaneReplicas returns the total control plane replicas across all
 // Chihiro-managed clusters, excluding read-only ones.
-func (m *Manager) CountControlPlaneReplicas(ctx context.Context) (int32, error) {
+func (m *Manager) CountControlPlaneReplicas(ctx context.Context) (int64, error) {
 	list, err := m.client.Resource(m.clusterGVR).List(ctx, metav1.ListOptions{
 		LabelSelector: MutableSelector,
 	})
@@ -391,19 +341,11 @@ func (m *Manager) CountControlPlaneReplicas(ctx context.Context) (int32, error) 
 		slog.Error("Failed to list Chihiro-managed clusters for control plane count", "error", err)
 		return 0, fmt.Errorf("failed to count control plane replicas: %v", err)
 	}
-
-	total := int32(0)
-	for _, item := range list.Items {
-		clusterName := item.GetName()
-		if spec, ok := item.Object["spec"].(map[string]interface{}); ok {
-			if topology, ok := spec["topology"].(map[string]interface{}); ok {
-				if controlPlane, ok := topology["controlPlane"].(map[string]interface{}); ok {
-					total += parseReplicas(controlPlane["replicas"], clusterName)
-				}
-			}
-		}
+	total := int64(0)
+	for i := range list.Items {
+		_, replicas := clusterSize(&list.Items[i])
+		total += replicas
 	}
-
 	return total, nil
 }
 
@@ -414,11 +356,7 @@ func (m *Manager) CountControlPlaneReplicas(ctx context.Context) (int32, error) 
 // touch the API server (no IP-range allocation that mutates state, no limit
 // validation, no create call), so it is safe to use for read-only previews as
 // well as the create path. It returns the object and the resolved namespace.
-//
-// validateLimits controls whether configured cluster limits are enforced; the
-// create path passes true, the preview path passes false so a user can preview
-// the YAML even when at the limit.
-func (m *Manager) buildClusterObject(ctx context.Context, req CreateClusterRequest, validateLimits bool) (*unstructured.Unstructured, string, error) {
+func (m *Manager) buildClusterObject(req CreateClusterRequest) (*unstructured.Unstructured, string, error) {
 	// Normalise worker groups: if none supplied, synthesise a single default
 	// pool from the worker_group_fields schema defaults and the "nodes" field.
 	if len(req.WorkerGroups) == 0 {
@@ -456,14 +394,6 @@ func (m *Manager) buildClusterObject(ctx context.Context, req CreateClusterReque
 	// Use provided control plane replicas or default to 3
 	if req.ControlPlaneReplicas <= 0 {
 		req.ControlPlaneReplicas = 3
-	}
-
-	// Validate cluster limits before proceeding (skipped for read-only previews).
-	if validateLimits {
-		if err := m.ValidateClusterLimits(ctx, req.Nodes, req.ControlPlaneReplicas); err != nil {
-			slog.Error("Cluster creation blocked by limits", "cluster_name", req.Name, "error", err)
-			return nil, "", err
-		}
 	}
 
 	slog.Debug("Building cluster object", "name", req.Name, "worker_groups", len(req.WorkerGroups), "total_nodes", req.Nodes, "version", req.Version)
@@ -675,8 +605,11 @@ func (m *Manager) CreateCluster(ctx context.Context, req CreateClusterRequest) e
 	if err != nil {
 		return err
 	}
-	cluster, namespace, err := m.buildClusterObject(ctx, req, true)
+	cluster, namespace, err := m.buildClusterObject(req)
 	if err != nil {
+		return err
+	}
+	if err := m.checkLimits(ctx, cluster); err != nil {
 		return err
 	}
 
@@ -707,8 +640,8 @@ func (m *Manager) CreateCluster(ctx context.Context, req CreateClusterRequest) e
 // user can see exactly what will be applied. Note: dynamic values that are only
 // resolved at creation time are computed the
 // same way here, so the preview reflects the real applied manifest.
-func (m *Manager) PreviewCluster(ctx context.Context, req CreateClusterRequest) (string, error) {
-	cluster, _, err := m.buildClusterObject(ctx, req, false)
+func (m *Manager) PreviewCluster(_ context.Context, req CreateClusterRequest) (string, error) {
+	cluster, _, err := m.buildClusterObject(req)
 	if err != nil {
 		return "", err
 	}
@@ -780,115 +713,6 @@ func (m *Manager) UpdateClusterGroups(ctx context.Context, clusterName, namespac
 	return nil
 }
 
-// ValidateNodeCountUpdate checks if updating node count would exceed total node limits
-func (m *Manager) ValidateNodeCountUpdate(ctx context.Context, clusterName, namespace string, newNodeCount int32) error {
-	maxTotalNodes := viper.GetInt("cluster.limits.max_total_nodes")
-
-	if maxTotalNodes <= 0 {
-		slog.Debug("No total node limit configured, skipping validation")
-		return nil
-	}
-
-	// Get current cluster to find its current node count
-	gvr := m.clusterGVR
-
-	cluster, err := m.client.Resource(gvr).Namespace(namespace).Get(ctx, clusterName, metav1.GetOptions{})
-	if err != nil {
-		slog.Error("Failed to get cluster for node count validation", "cluster", clusterName, "namespace", namespace, "error", err)
-		return fmt.Errorf("failed to get cluster: %w", err)
-	}
-
-	// Get current node count for this cluster
-	currentClusterNodes := int32(0)
-	if spec, ok := cluster.Object["spec"].(map[string]interface{}); ok {
-		if topology, ok := spec["topology"].(map[string]interface{}); ok {
-			if workers, ok := topology["workers"].(map[string]interface{}); ok {
-				if machineDeployments, ok := workers["machineDeployments"].([]interface{}); ok {
-					for _, md := range machineDeployments {
-						if mdMap, ok := md.(map[string]interface{}); ok {
-							if replicas, ok := mdMap["replicas"].(float64); ok {
-								currentClusterNodes += int32(replicas)
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// Calculate total nodes across all Chihiro-managed clusters (including this update)
-	list, err := m.client.Resource(gvr).List(ctx, metav1.ListOptions{
-		LabelSelector: MutableSelector,
-	})
-	if err != nil {
-		slog.Error("Failed to list Chihiro-managed clusters for node count validation", "error", err)
-		return fmt.Errorf("failed to validate node limits: %v", err)
-	}
-
-	totalNodes := int32(0)
-	for _, item := range list.Items {
-		if item.GetName() == clusterName && item.GetNamespace() == namespace {
-			totalNodes += newNodeCount
-		} else {
-			if spec, ok := item.Object["spec"].(map[string]interface{}); ok {
-				if topology, ok := spec["topology"].(map[string]interface{}); ok {
-					if workers, ok := topology["workers"].(map[string]interface{}); ok {
-						if machineDeployments, ok := workers["machineDeployments"].([]interface{}); ok {
-							for _, md := range machineDeployments {
-								if mdMap, ok := md.(map[string]interface{}); ok {
-									if replicas, ok := mdMap["replicas"].(float64); ok {
-										totalNodes += int32(replicas)
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	slog.Debug(
-		"Validating node count update (Chihiro-managed only)",
-		"cluster",
-		clusterName,
-		"current_nodes",
-		currentClusterNodes,
-		"new_nodes",
-		newNodeCount,
-		"total_nodes_after",
-		totalNodes,
-		"max_nodes",
-		maxTotalNodes,
-	)
-
-	if totalNodes > int32(maxTotalNodes) {
-		slog.Warn(
-			"Node count update blocked: total node limit exceeded",
-			"cluster",
-			clusterName,
-			"current_nodes",
-			currentClusterNodes,
-			"new_nodes",
-			newNodeCount,
-			"total_would_be",
-			totalNodes,
-			"max_nodes",
-			maxTotalNodes,
-		)
-		return fmt.Errorf(
-			"total node limit exceeded: updating cluster %s to %d nodes would result in %d total nodes, maximum %d allowed",
-			clusterName,
-			newNodeCount,
-			totalNodes,
-			maxTotalNodes,
-		)
-	}
-
-	slog.Debug("Node count update validation passed")
-	return nil
-}
-
 // UpdateClusterNodeCount updates the number of worker nodes in a cluster
 func (m *Manager) UpdateClusterNodeCount(ctx context.Context, clusterName, namespace string, nodeCount int32) error {
 	writer, err := m.writer(ctx)
@@ -896,10 +720,6 @@ func (m *Manager) UpdateClusterNodeCount(ctx context.Context, clusterName, names
 		return err
 	}
 	slog.Debug("Updating cluster node count", "cluster", clusterName, "namespace", namespace, "nodes", nodeCount)
-
-	if err := m.ValidateNodeCountUpdate(ctx, clusterName, namespace, nodeCount); err != nil {
-		return err
-	}
 
 	gvr := m.clusterGVR
 
@@ -909,19 +729,11 @@ func (m *Manager) UpdateClusterNodeCount(ctx context.Context, clusterName, names
 		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
-	// Update the machine deployment replicas
-	if spec, ok := cluster.Object["spec"].(map[string]interface{}); ok {
-		if topology, ok := spec["topology"].(map[string]interface{}); ok {
-			if workers, ok := topology["workers"].(map[string]interface{}); ok {
-				if machineDeployments, ok := workers["machineDeployments"].([]interface{}); ok {
-					for _, md := range machineDeployments {
-						if mdMap, ok := md.(map[string]interface{}); ok {
-							mdMap["replicas"] = int64(nodeCount)
-						}
-					}
-				}
-			}
-		}
+	for _, md := range machineDeployments(cluster.Object) {
+		md["replicas"] = int64(nodeCount)
+	}
+	if err := m.checkLimits(ctx, cluster); err != nil {
+		return err
 	}
 
 	_, err = writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
@@ -934,90 +746,6 @@ func (m *Manager) UpdateClusterNodeCount(ctx context.Context, clusterName, names
 	return nil
 }
 
-// ValidateControlPlaneUpdate checks that the requested control plane replica
-// count is within the configured per-field min/max bounds and does not push the
-// total control plane replicas across all Chihiro-managed clusters over the
-// configured max_total_cp limit.
-func (m *Manager) ValidateControlPlaneUpdate(ctx context.Context, clusterName, namespace string, newReplicas int32) error {
-	// Enforce configured min/max bounds for the controlPlaneReplicas field.
-	if field, ok := GetEditableField(viper.GetString("cluster.template"), "controlPlaneReplicas"); ok {
-		if field.Min != nil && int(newReplicas) < *field.Min {
-			return fmt.Errorf("control plane replicas must be at least %d", *field.Min)
-		}
-		if field.Max != nil && int(newReplicas) > *field.Max {
-			return fmt.Errorf("control plane replicas must be at most %d", *field.Max)
-		}
-	}
-
-	maxTotalCP := viper.GetInt("cluster.limits.max_total_cp")
-	if maxTotalCP <= 0 {
-		slog.Debug("No total control plane limit configured, skipping limit validation")
-		return nil
-	}
-
-	gvr := m.clusterGVR
-
-	list, err := m.client.Resource(gvr).List(ctx, metav1.ListOptions{
-		LabelSelector: MutableSelector,
-	})
-	if err != nil {
-		slog.Error("Failed to list Chihiro-managed clusters for control plane validation", "error", err)
-		return fmt.Errorf("failed to validate control plane limits: %v", err)
-	}
-
-	totalCP := int32(0)
-	for _, item := range list.Items {
-		if item.GetName() == clusterName && item.GetNamespace() == namespace {
-			totalCP += newReplicas
-			continue
-		}
-		name := item.GetName()
-		if spec, ok := item.Object["spec"].(map[string]interface{}); ok {
-			if topology, ok := spec["topology"].(map[string]interface{}); ok {
-				if controlPlane, ok := topology["controlPlane"].(map[string]interface{}); ok {
-					totalCP += parseReplicas(controlPlane["replicas"], name)
-				}
-			}
-		}
-	}
-
-	slog.Debug(
-		"Validating control plane update (Chihiro-managed only)",
-		"cluster",
-		clusterName,
-		"new_cp",
-		newReplicas,
-		"total_cp_after",
-		totalCP,
-		"max_cp",
-		maxTotalCP,
-	)
-
-	if totalCP > int32(maxTotalCP) {
-		slog.Warn(
-			"Control plane update blocked: total control plane limit exceeded",
-			"cluster",
-			clusterName,
-			"new_cp",
-			newReplicas,
-			"total_would_be",
-			totalCP,
-			"max_cp",
-			maxTotalCP,
-		)
-		return fmt.Errorf(
-			"total control plane limit exceeded: updating cluster %s to %d control plane replicas would result in %d total, maximum %d allowed",
-			clusterName,
-			newReplicas,
-			totalCP,
-			maxTotalCP,
-		)
-	}
-
-	slog.Debug("Control plane update validation passed")
-	return nil
-}
-
 // UpdateClusterControlPlaneReplicas updates the number of control plane
 // replicas in a cluster's topology.
 func (m *Manager) UpdateClusterControlPlaneReplicas(ctx context.Context, clusterName, namespace string, replicas int32) error {
@@ -1027,8 +755,14 @@ func (m *Manager) UpdateClusterControlPlaneReplicas(ctx context.Context, cluster
 	}
 	slog.Debug("Updating cluster control plane replicas", "cluster", clusterName, "namespace", namespace, "replicas", replicas)
 
-	if err := m.ValidateControlPlaneUpdate(ctx, clusterName, namespace, replicas); err != nil {
-		return err
+	// The bounds configured for this field.
+	if field, ok := GetEditableField(viper.GetString("cluster.template"), "controlPlaneReplicas"); ok {
+		if field.Min != nil && int(replicas) < *field.Min {
+			return fmt.Errorf("control plane replicas must be at least %d", *field.Min)
+		}
+		if field.Max != nil && int(replicas) > *field.Max {
+			return fmt.Errorf("control plane replicas must be at most %d", *field.Max)
+		}
 	}
 
 	gvr := m.clusterGVR
@@ -1054,6 +788,9 @@ func (m *Manager) UpdateClusterControlPlaneReplicas(ctx context.Context, cluster
 		topology["controlPlane"] = controlPlane
 	}
 	controlPlane["replicas"] = int64(replicas)
+	if err := m.checkLimits(ctx, cluster); err != nil {
+		return err
+	}
 
 	_, err = writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{})
 	if err != nil {
@@ -1150,6 +887,9 @@ func (m *Manager) UpdateClusterParameter(ctx context.Context, clusterName, names
 		changed[f] = v
 	}
 	applyRecomputedDependents(cluster, changed)
+	if err := m.checkLimits(ctx, cluster); err != nil {
+		return err
+	}
 
 	if _, err := writer.Resource(gvr).Namespace(namespace).Update(ctx, cluster, metav1.UpdateOptions{}); err != nil {
 		slog.Error("Failed to update cluster parameter", "cluster", clusterName, "namespace", namespace, "key", key, "error", err)
@@ -1322,7 +1062,8 @@ func (m *Manager) injectWorkerGroups(obj map[string]interface{}, groups []Worker
 	// topology path.
 	injPath := "spec.topology.workers.machineDeployments"
 	for _, inj := range loadInjectionConfig() {
-		if inj.Path != "" && strings.Contains(inj.Path, "machineDeployments") {
+		// Not a path into one group, such as machineDeployments[0].replicas.
+		if strings.HasSuffix(inj.Path, "machineDeployments") {
 			injPath = inj.Path
 			break
 		}
@@ -1364,22 +1105,6 @@ func workerGroupBuiltins(obj map[string]interface{}) map[string]string {
 	return builtins
 }
 
-// GetWorkerGroups extracts the worker groups from a cluster's annotations.
-// Returns nil if no annotation is present.
-func GetWorkerGroups(cluster map[string]interface{}) []WorkerGroup {
-	annotations, _ := cluster["metadata"].(map[string]interface{})["annotations"].(map[string]interface{})
-	raw, ok := annotations["chihiro.io/worker-groups"]
-	if !ok {
-		return nil
-	}
-	var groups []WorkerGroup
-	if err := json.Unmarshal([]byte(raw.(string)), &groups); err != nil {
-		slog.Warn("Failed to parse worker-groups annotation", "error", err)
-		return nil
-	}
-	return groups
-}
-
 // UpdateClusterWorkerGroups replaces the full set of worker groups for a
 // cluster, updating both the Kubernetes resource and the annotation.
 func (m *Manager) UpdateClusterWorkerGroups(ctx context.Context, clusterName, namespace string, groups []WorkerGroup) error {
@@ -1397,18 +1122,12 @@ func (m *Manager) UpdateClusterWorkerGroups(ctx context.Context, clusterName, na
 		return fmt.Errorf("failed to get cluster: %w", err)
 	}
 
-	// Validate that at least one group has replicas >= 1.
-	totalReplicas := int32(0)
-	for _, wg := range groups {
-		if wg.Replicas < 0 {
-			wg.Replicas = 0
-		}
-		totalReplicas += wg.Replicas
-	}
-
 	// Re-inject worker groups into the topology.
 	if err := m.injectWorkerGroups(cluster.Object, groups); err != nil {
 		return fmt.Errorf("failed to inject worker groups: %v", err)
+	}
+	if err := m.checkLimits(ctx, cluster); err != nil {
+		return err
 	}
 
 	// Update the annotation.
@@ -1435,8 +1154,6 @@ func (m *Manager) UpdateClusterWorkerGroups(ctx context.Context, clusterName, na
 		namespace,
 		"groups",
 		len(groups),
-		"total_replicas",
-		totalReplicas,
 	)
 	return nil
 }
