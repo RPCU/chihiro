@@ -55,13 +55,21 @@ func (d *toolDeps) canModify(target *watcher.ClusterInfo) bool {
 	return false
 }
 
+// findCluster looks a cluster up by its name. A name used in several namespaces
+// finds nothing: the caller could mean another one than the one it would get.
 func (d *toolDeps) findCluster(name string) (*watcher.ClusterInfo, bool) {
+	var found *watcher.ClusterInfo
 	for _, c := range d.watcher.GetClustersForUser(d.user.Groups) {
-		if c.Name == name {
-			return c, true
+		if c.Name != name {
+			continue
 		}
+		if found != nil {
+			slog.Warn("MCP: the cluster name is used in several namespaces", "cluster_name", name)
+			return nil, false
+		}
+		found = c
 	}
-	return nil, false
+	return found, found != nil
 }
 
 // --- Tool definitions ---
@@ -281,7 +289,7 @@ func handleDescribeCluster(_ context.Context, _ *mcp.CallToolRequest, input map[
 	if !found {
 		return &mcp.CallToolResult{
 			IsError: true,
-			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Cluster %q not found or not visible to you", name)}},
+			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Cluster %q not found, not visible to you, or present in several namespaces", name)}},
 		}, nil, nil
 	}
 
@@ -526,7 +534,7 @@ func handleDeleteCluster(ctx context.Context, _ *mcp.CallToolRequest, input map[
 	if !found {
 		return &mcp.CallToolResult{
 			IsError: true,
-			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Cluster %q not found or not visible to you", name)}},
+			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Cluster %q not found, not visible to you, or present in several namespaces", name)}},
 		}, nil, nil
 	}
 
@@ -569,7 +577,7 @@ func handleEditCluster(ctx context.Context, _ *mcp.CallToolRequest, input map[st
 	if !found {
 		return &mcp.CallToolResult{
 			IsError: true,
-			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Cluster %q not found or not visible to you", name)}},
+			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("Cluster %q not found, not visible to you, or present in several namespaces", name)}},
 		}, nil, nil
 	}
 

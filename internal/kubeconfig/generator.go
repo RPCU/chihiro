@@ -384,7 +384,7 @@ func (g *Generator) extractOIDCConfig(controlPlane *unstructured.Unstructured) (
 		)
 	}
 
-	slog.Info(
+	slog.Debug(
 		"Successfully extracted OIDC configuration",
 		"cluster",
 		controlPlane.GetName(),
