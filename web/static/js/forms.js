@@ -1,5 +1,11 @@
 // Form submissions, YAML preview, delete confirmation, and initialization.
 
+// failWithReason throws what the server said, for the user to see.
+async function failWithReason(response) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `HTTP ${response.status}`);
+}
+
 // collectCreateClusterPayload reads the create form into the request
 // body shared by both the create and preview endpoints. It validates the
 // inputs (showing the errors inline, see create-form.js) and returns null
@@ -60,7 +66,7 @@ function previewClusterYaml(triggerBtn) {
     }))
     .then(data => {
         document.getElementById('previewYamlContent').textContent = data.yaml || '';
-        document.getElementById('previewYamlModalOverlay').style.display = 'flex';
+        showModal('previewYamlModalOverlay');
     })
     .catch(error => {
         console.error('Error rendering preview:', error);
@@ -72,7 +78,7 @@ function previewClusterYaml(triggerBtn) {
 }
 
 function closePreviewYamlModal() {
-    document.getElementById('previewYamlModalOverlay').style.display = 'none';
+    hideModal('previewYamlModalOverlay');
 }
 
 function copyPreviewYaml(btn) {
@@ -83,12 +89,13 @@ function copyPreviewYaml(btn) {
         setTimeout(() => { btn.innerHTML = original; }, 1500);
     }).catch(err => {
         console.error('Failed to copy YAML:', err);
-        alert('Failed to copy to clipboard');
+        showToast('Failed to copy to clipboard', 'error');
     });
 }
 
 function confirmDelete(btn) {
-    if (!deleteClusterData) return;
+    if (!deleteClusterData || btn.dataset.loading) return;
+    const { name } = deleteClusterData;
 
     setButtonLoading(btn, true, 'Deleting…');
 
@@ -105,14 +112,15 @@ function confirmDelete(btn) {
                 window.location.href = '/';
                 return;
             }
+            showToast(`Cluster "${name}" is being deleted.`, 'success');
             loadClusters(); // Refresh clusters
         } else {
-            throw new Error('Failed to delete cluster');
+            return failWithReason(response);
         }
     })
     .catch(error => {
         console.error('Error deleting cluster:', error);
-        alert('Failed to delete cluster');
+        showToast('The cluster was not deleted: ' + error.message, 'error');
     })
     .finally(() => {
         setButtonLoading(btn, false);
@@ -146,6 +154,11 @@ window.addEventListener('beforeunload', function() {
 
 // Form submit handlers
 
+document.getElementById('deleteForm').addEventListener('submit', e => {
+    e.preventDefault();
+    confirmDelete(document.getElementById('deleteConfirmButton'));
+});
+
 document.getElementById('createClusterForm').addEventListener('submit', function(e) {
     e.preventDefault();
 
@@ -168,9 +181,7 @@ document.getElementById('createClusterForm').addEventListener('submit', function
             loadClusters(); // Refresh clusters
             showToast(`Cluster "${payload.name}" is being created. It appears as Provisioning until it's ready.`, 'success');
         } else {
-            return response.json().catch(() => ({})).then(data => {
-                throw new Error(data.error || `HTTP ${response.status}`);
-            });
+            return failWithReason(response);
         }
     })
     .catch(error => {
@@ -202,15 +213,13 @@ document.getElementById('editGroupsForm').addEventListener('submit', function(e)
         // Combine: user's selected groups + groups user doesn't own (preserved)
         const allGroups = [...selectedUserGroups, ...groupsNotOwned];
         groups = allGroups.join(',');
-
-        console.log('Submitting groups:', 'selected:', selectedUserGroups, 'preserved:', groupsNotOwned, 'combined:', groups);
     }
 
     // Non-admin users must select at least one of their own groups
     if (!isAdmin) {
         const selectedOptions = Array.from(document.getElementById('editClusterGroups').selectedOptions);
         if (selectedOptions.length === 0) {
-            alert('You must assign at least one of your groups to the cluster');
+            showToast('You must assign at least one of your groups to the cluster', 'error');
             return;
         }
     }
@@ -232,12 +241,12 @@ document.getElementById('editGroupsForm').addEventListener('submit', function(e)
             closeEditGroupsModal();
             loadClusters(); // Refresh clusters
         } else {
-            throw new Error('Failed to update groups');
+            return failWithReason(response);
         }
     })
     .catch(error => {
         console.error('Error updating groups:', error);
-        alert('Failed to update groups');
+        showToast('Failed to update groups: ' + error.message, 'error');
     })
     .finally(() => {
         setButtonLoading(submitBtn, false);
@@ -249,11 +258,13 @@ document.getElementById('editWorkerGroupsForm').addEventListener('submit', funct
 
     if (!editNodesData) return;
 
-    const workerGroups = collectWorkerGroups('edit');
-    if (workerGroups.length === 0) {
-        alert('At least one worker group is required');
+    // A group without a name would be left out, which deletes it.
+    const problem = workerRowsError(workerGroupRows('editWorkerGroupsList'));
+    if (problem) {
+        showToast(problem, 'error');
         return;
     }
+    const workerGroups = collectWorkerGroups('edit');
 
     const submitBtn = e.submitter;
     setButtonLoading(submitBtn, true, 'Saving…');
@@ -272,14 +283,12 @@ document.getElementById('editWorkerGroupsForm').addEventListener('submit', funct
             closeEditWorkerGroupsModal();
             loadClusters(); // Refresh clusters
         } else {
-            return response.json().then(data => {
-                throw new Error(data.error || 'Failed to update worker groups');
-            });
+            return failWithReason(response);
         }
     })
     .catch(error => {
         console.error('Error updating worker groups:', error);
-        alert('Failed to update worker groups: ' + error.message);
+        showToast('Failed to update worker groups: ' + error.message, 'error');
     })
     .finally(() => {
         setButtonLoading(submitBtn, false);
@@ -294,7 +303,7 @@ document.getElementById('editControlPlaneForm').addEventListener('submit', funct
     const replicas = parseInt(document.getElementById('editClusterControlPlane').value);
 
     if (isNaN(replicas) || replicas < 1) {
-        alert('Control plane replicas must be at least 1');
+        showToast('Control plane replicas must be at least 1', 'error');
         return;
     }
 
@@ -315,14 +324,12 @@ document.getElementById('editControlPlaneForm').addEventListener('submit', funct
             closeEditControlPlaneModal();
             loadClusters();
         } else {
-            return response.json().then(data => {
-                throw new Error(data.error || 'Failed to update control plane replicas');
-            });
+            return failWithReason(response);
         }
     })
     .catch(error => {
         console.error('Error updating control plane replicas:', error);
-        alert('Failed to update control plane replicas: ' + error.message);
+        showToast('Failed to update control plane replicas: ' + error.message, 'error');
     })
     .finally(() => {
         setButtonLoading(submitBtn, false);
@@ -337,13 +344,13 @@ document.getElementById('editVersionForm').addEventListener('submit', function(e
     const newVersion = document.getElementById('editClusterVersion').value;
 
     if (!newVersion) {
-        alert('Please select a version to upgrade to');
+        showToast('Please select a version to upgrade to', 'error');
         return;
     }
 
     // Double-check that the selected version is newer
     if (compareVersions(newVersion, editVersionData.currentVersion) <= 0) {
-        alert('Selected version must be newer than the current version');
+        showToast('Selected version must be newer than the current version', 'error');
         return;
     }
 
@@ -364,14 +371,12 @@ document.getElementById('editVersionForm').addEventListener('submit', function(e
             closeEditVersionModal();
             loadClusters(); // Refresh clusters
         } else {
-            return response.json().then(data => {
-                throw new Error(data.error || 'Failed to update cluster version');
-            });
+            return failWithReason(response);
         }
     })
     .catch(error => {
         console.error('Error updating version:', error);
-        alert('Failed to update cluster version: ' + error.message);
+        showToast('Failed to update cluster version: ' + error.message, 'error');
     })
     .finally(() => {
         setButtonLoading(submitBtn, false);
@@ -410,14 +415,12 @@ document.getElementById('editParameterForm').addEventListener('submit', function
             closeEditParameterModal();
             loadClusters();
         } else {
-            return response.json().then(data => {
-                throw new Error(data.error || 'Failed to update parameter');
-            });
+            return failWithReason(response);
         }
     })
     .catch(error => {
         console.error('Error updating parameter:', error);
-        alert('Failed to update parameter: ' + error.message);
+        showToast('Failed to update parameter: ' + error.message, 'error');
     })
     .finally(() => {
         setButtonLoading(submitBtn, false);

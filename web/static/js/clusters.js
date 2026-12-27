@@ -1,8 +1,30 @@
 // Cluster display: rendering, stats, permissions, kubeconfig download.
 
+// showClusters draws clusters from the server, unless the page already shows
+// them: redrawing takes away the focus and any selected text. Ages are written
+// into the page, so it is drawn again after a minute.
+let shownClusters = { data: '', at: 0 };
+
+function showClusters(clusters) {
+    const data = JSON.stringify(clusters);
+    if (data === shownClusters.data && Date.now() - shownClusters.at < 60000) return;
+    shownClusters = { data, at: Date.now() };
+    updateClusters(clusters);
+    updateStats(clusters);
+}
+
+// showLoadFailure replaces "Loading" when the first answer never came. Later,
+// the page keeps what it has: the status in the header tells the rest.
+function showLoadFailure() {
+    if (shownClusters.at) return;
+    document.getElementById('loadingState').innerHTML = `<span class="material-symbols-outlined">cloud_off</span>
+        <h3>Could not load the clusters</h3><p>Trying again…</p>`;
+}
+
 // Update clusters display
 function updateClusters(clusters) {
     currentClustersList = clusters || [];
+    document.getElementById('loadingState').style.display = 'none';
     refreshTerminals();
     const container = document.getElementById('clustersContainer');
     const emptyState = document.getElementById('emptyState');
@@ -112,7 +134,8 @@ function deleteButton(cluster, compact) {
 }
 
 function editButton(click, title) {
-    return `<button class="edit-btn" ${click} title="${escapeHtml(title || 'Edit')}"><span class="material-symbols-outlined">edit</span></button>`;
+    const name = escapeHtml(title || 'Edit');
+    return `<button class="edit-btn" ${click} title="${name}" aria-label="${name}"><span class="material-symbols-outlined">edit</span></button>`;
 }
 
 // Replicas. CAPI v1beta2 reports desired/ready counts in status.controlPlane
@@ -432,7 +455,7 @@ function renderMoreDetails(cluster, addons) {
             ? (params[key] === 'true' || params[key] === meta.trueValue)
             : (String(params[key]).toLowerCase() === 'true');
         const editBtn = editable
-            ? `<button class="edit-btn" ${onClick('openEditParameterModal', cluster.name, cluster.namespace, key)}><span class="material-symbols-outlined">edit</span></button>`
+            ? editButton(onClick('openEditParameterModal', cluster.name, cluster.namespace, key), `Edit ${parameterLabel(key)}`)
             : '';
         return `<span class="bool-chip-item"><span class="param-bool ${on ? 'on' : 'off'}">${on ? 'On' : 'Off'}</span><span class="bool-chip-label">${escapeHtml(parameterLabel(key))}</span>${editBtn}${addonStatusLink(cluster, addons, key)}</span>`;
     }).join('');
@@ -445,7 +468,7 @@ function renderMoreDetails(cluster, addons) {
         const editable = canEditField(cluster, key);
         const valueHtml = escapeHtml(params[key]);
         const editBtn = editable
-            ? `<button class="edit-btn" ${onClick('openEditParameterModal', cluster.name, cluster.namespace, key)}><span class="material-symbols-outlined">edit</span></button>`
+            ? editButton(onClick('openEditParameterModal', cluster.name, cluster.namespace, key), `Edit ${parameterLabel(key)}`)
             : '';
         return `
         <div class="detail-item">
@@ -766,8 +789,6 @@ function canEditCluster(cluster) {
     // avoid showing controls that would always fail.
     if (cluster.readOnly) return false;
 
-    console.log('Checking edit permissions for cluster:', cluster.name, 'User groups:', userGroups, 'Cluster groups:', cluster.groups, 'IsAdmin:', isAdmin, 'Creator:', cluster.creator, 'Current user:', currentUser?.username, 'IsCreatorGroupMember:', isCreatorGroupMember);
-
     // Admins can edit any cluster
     if (isAdmin) return true;
 
@@ -776,15 +797,12 @@ function canEditCluster(cluster) {
 
     // Check if user is the creator
     if (cluster.creator && currentUser && cluster.creator === currentUser.username) {
-        console.log('User is creator, can edit');
         return true;
     }
 
     // Check if user shares a group with the cluster
     if (!cluster.groups) return false;
-    const sharesGroup = cluster.groups.some(group => userGroups.includes(group));
-    console.log('Can edit result:', sharesGroup);
-    return sharesGroup;
+    return cluster.groups.some(group => userGroups.includes(group));
 }
 
 function canDeleteCluster(cluster) {

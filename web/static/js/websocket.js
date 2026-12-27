@@ -8,7 +8,6 @@ function connectWebSocket() {
     ws = new WebSocket(wsUrl);
 
     ws.onopen = function() {
-        console.log('WebSocket connected');
         updateConnectionStatus(true);
         reconnectInterval = 5000;
     };
@@ -16,17 +15,13 @@ function connectWebSocket() {
     ws.onmessage = function(event) {
         try {
             const data = JSON.parse(event.data);
-            if (data.clusters) {
-                updateClusters(data.clusters);
-                updateStats(data.clusters);
-            }
+            if (data.clusters) showClusters(data.clusters);
         } catch (error) {
             console.error('Error parsing WebSocket message:', error);
         }
     };
 
     ws.onclose = function() {
-        console.log('WebSocket disconnected');
         updateConnectionStatus(false);
 
         // Check if session is still valid before reconnecting
@@ -58,11 +53,9 @@ function checkSessionAndReconnect() {
     .then(response => {
         if (response.status === 401 || response.status === 403) {
             // Session expired, redirect to login
-            console.log('Session expired, redirecting to login...');
             window.location.reload();
         } else if (response.ok) {
             // Session is valid, continue reconnecting
-            console.log('Session valid, attempting to reconnect WebSocket...');
             setTimeout(connectWebSocket, reconnectInterval);
             reconnectInterval = Math.min(reconnectInterval * 1.5, 30000);
         } else {
@@ -86,19 +79,17 @@ function startAutoRefresh() {
         clearInterval(refreshInterval);
     }
 
-    // Set up periodic refresh as fallback
     refreshInterval = setInterval(() => {
-        console.log('Auto-refreshing cluster status...');
-        loadClusters();
+        // The live connection already brings every change. Drawing again keeps
+        // the ages right and lets the terminals be checked.
+        if (ws && ws.readyState === WebSocket.OPEN && shownClusters.at) showClusters(currentClustersList);
+        else loadClusters();
     }, REFRESH_INTERVAL);
-
-    console.log('Auto-refresh started (every 30 seconds)');
 }
 
 function stopAutoRefresh() {
     if (refreshInterval) {
         clearInterval(refreshInterval);
         refreshInterval = null;
-        console.log('Auto-refresh stopped');
     }
 }
