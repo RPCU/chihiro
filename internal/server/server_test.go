@@ -1,10 +1,17 @@
 package server
 
 import (
+	"bytes"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/Bealvio/chihiro/internal/auth"
 	"github.com/Bealvio/chihiro/internal/watcher"
+	"github.com/gin-gonic/gin"
 	"github.com/spf13/viper"
 )
 
@@ -107,5 +114,41 @@ func TestNoConfiguredAdminGroupsIsNobody(t *testing.T) {
 	}
 	if !s.canUserModifyCluster(&auth.UserInfo{Username: "x", Groups: []string{"cluster-admin"}}, target) {
 		t.Fatal("the default admin group must keep working")
+	}
+}
+
+func TestSlowAnswersAndPanics(t *testing.T) {
+	gin.SetMode(gin.ReleaseMode)
+	router := gin.New()
+	router.Use(recoverPanics())
+	router.GET("/slow", func(c *gin.Context) {
+		allowSlowAnswer(c, 5*time.Second)
+		time.Sleep(200 * time.Millisecond)
+		c.String(http.StatusOK, "done")
+	})
+	router.GET("/broken", func(*gin.Context) { panic("oops") })
+	server := httptest.NewUnstartedServer(router)
+	server.Config.WriteTimeout = 50 * time.Millisecond
+	server.Start()
+	defer server.Close()
+
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(previous)
+
+	for path, want := range map[string]int{"/slow": http.StatusOK, "/broken": http.StatusInternalServerError} {
+		answer, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+			continue
+		}
+		answer.Body.Close()
+		if answer.StatusCode != want {
+			t.Errorf("%s: %d", path, answer.StatusCode)
+		}
+	}
+	if !strings.Contains(log.String(), "oops") || !strings.Contains(log.String(), "server_test.go") {
+		t.Errorf("the panic and its place must be logged: %s", &log)
 	}
 }

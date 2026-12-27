@@ -146,6 +146,7 @@ func (s *Server) handleTerminal(c *gin.Context) {
 	browser := newTerminalSocket(ws, cancel)
 	go browser.readLoop()
 	go browser.pingLoop(ctx)
+	request := c.Request // gin reuses c once this returns
 	go func() {
 		ticker := time.NewTicker(terminalSessionCheck)
 		defer ticker.Stop()
@@ -154,7 +155,7 @@ func (s *Server) handleTerminal(c *gin.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if !s.auth.StillSignedIn(c.Request, user.Sub) {
+				if !s.auth.StillSignedIn(request, user.Sub) {
 					cancel(errTerminalSignedOut)
 					return
 				}

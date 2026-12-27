@@ -98,8 +98,6 @@ func (p *OIDCProvider) GetOAuth2Config(redirectURL string) *oauth2.Config {
 }
 
 func (p *OIDCProvider) HandleCallback(ctx context.Context, code, state, redirectURL string) (*UserInfo, error) {
-	slog.Debug("Handling OAuth callback", "state", state)
-
 	oauth2Config := p.GetOAuth2Config(redirectURL)
 	token, err := oauth2Config.Exchange(ctx, code)
 	if err != nil {
