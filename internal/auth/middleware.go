@@ -380,17 +380,7 @@ func (m *Middleware) HandleLogin(c *gin.Context) {
 	}
 
 	loginURL := m.provider.GetLoginURL(state, redirectURL)
-	slog.Debug(
-		"Redirecting to OIDC provider",
-		"login_url",
-		loginURL,
-		"state",
-		state,
-		"redirect_url",
-		redirectURL,
-		"remote_addr",
-		c.ClientIP(),
-	)
+	slog.Debug("Redirecting to OIDC provider", "redirect_url", redirectURL, "remote_addr", c.ClientIP())
 	c.Redirect(http.StatusFound, loginURL)
 }
 
@@ -405,10 +395,10 @@ func (m *Middleware) HandleCallback(c *gin.Context) {
 	code := c.Query("code")
 	state := c.Query("state")
 
-	slog.Info("Handling OIDC callback", "has_code", code != "", "state", state, "remote_addr", c.ClientIP())
+	slog.Info("Handling OIDC callback", "has_code", code != "", "remote_addr", c.ClientIP())
 
 	if code == "" {
-		slog.Error("No authorization code in callback", "remote_addr", c.ClientIP(), "query_params", c.Request.URL.RawQuery)
+		slog.Error("No authorization code in callback", "provider_error", c.Query("error"), "remote_addr", c.ClientIP())
 		c.JSON(http.StatusBadRequest, gin.H{"error": "No authorization code"})
 		return
 	}
@@ -423,7 +413,7 @@ func (m *Middleware) HandleCallback(c *gin.Context) {
 
 	storedState, ok := session.Values["oauth_state"].(string)
 	if !ok || storedState != state {
-		slog.Error("Invalid OAuth state parameter", "provided_state", state, "stored_state", storedState, "remote_addr", c.ClientIP())
+		slog.Error("Invalid OAuth state parameter", "has_stored_state", ok, "remote_addr", c.ClientIP())
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid state parameter"})
 		return
 	}

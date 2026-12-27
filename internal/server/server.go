@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -103,7 +104,7 @@ func (s *Server) Close() {
 }
 
 func (s *Server) setupRoutes() {
-	s.router.Use(gin.Recovery())
+	s.router.Use(recoverPanics())
 	s.router.Use(s.loggingMiddleware())
 	s.router.Use(s.securityHeadersMiddleware())
 	s.router.Use(sameOriginOnly())
@@ -169,6 +170,23 @@ func (s *Server) setupRoutes() {
 	protected.GET("/ws", s.handleWebSocket)
 }
 
+// recoverPanics answers 500 and logs what happened. Gin's own writes to its error
+// writer, which is off.
+func recoverPanics() gin.HandlerFunc {
+	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, reason any) {
+		slog.Error("Request failed unexpectedly", "method", c.Request.Method, "path", c.Request.URL.Path, "error", reason, "stack", string(debug.Stack()))
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "Internal server error"})
+	})
+}
+
+// allowSlowAnswer lifts the server's write timeout for a request that may take
+// this long to answer.
+func allowSlowAnswer(c *gin.Context, longest time.Duration) {
+	if err := http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(longest)); err != nil {
+		slog.Debug("Could not extend the write timeout", "path", c.Request.URL.Path, "error", err)
+	}
+}
+
 func (s *Server) loggingMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		slog.Debug(
@@ -194,6 +212,14 @@ func (s *Server) securityHeadersMiddleware() gin.HandlerFunc {
 				"font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'"+webSocketSource(c.Request.Host)+"; "+
 				"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 		)
+		// What a user saw is not kept after signing out. Scripts and styles are
+		// asked for again (usually "not modified"), or a browser could combine
+		// the ones it has with the page of a newer version.
+		if strings.HasPrefix(c.Request.URL.Path, "/static/") {
+			c.Header("Cache-Control", "no-cache")
+		} else {
+			c.Header("Cache-Control", "no-store")
+		}
 		c.Header("X-Frame-Options", "DENY")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")

@@ -289,6 +289,8 @@ func (s *Server) handleWebSocket(c *gin.Context) {
 		slog.Info("WebSocket connection closed", "username", user.Username)
 	}()
 
+	// The page never sends anything.
+	conn.SetReadLimit(1024)
 	_ = conn.SetReadDeadline(time.Now().Add(watcher.WSPongWait()))
 	conn.SetPongHandler(func(string) error {
 		return conn.SetReadDeadline(time.Now().Add(watcher.WSPongWait()))
@@ -298,10 +300,16 @@ func (s *Server) handleWebSocket(c *gin.Context) {
 	defer pingTicker.Stop()
 	stopPing := make(chan struct{})
 	defer close(stopPing)
+	request := c.Request // gin reuses c once this returns
 	go func() {
 		for {
 			select {
 			case <-pingTicker.C:
+				if !s.auth.StillSignedIn(request, user.Sub) {
+					slog.Info("WebSocket closed: the user signed out", "username", user.Username)
+					conn.Close()
+					return
+				}
 				if err := s.watcher.PingClient(conn); err != nil {
 					slog.Debug("WebSocket ping failed, closing connection", "username", user.Username, "error", err)
 					conn.Close()
@@ -704,6 +712,8 @@ func (s *Server) handleDownloadKubeconfig(c *gin.Context) {
 
 	slog.Info("Generating kubeconfig", "username", user.Username, "cluster_name", clusterName, "namespace", namespace)
 
+	// It waits for the endpoint of a new cluster, longer than other requests may take.
+	allowSlowAnswer(c, 100*time.Second)
 	kubeconfigContent, err := s.kubeconfigGen.GenerateKubeconfig(c.Request.Context(), targetCluster, user.Username, user.Groups)
 	if err != nil {
 		slog.Error(
