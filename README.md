@@ -198,6 +198,9 @@ cluster:
     max_total_cp: 9
 ```
 
+The limits apply when creating a cluster and to every later change. A fleet
+already over a limit can still shrink.
+
 ### Security
 
 Chihiro protects itself, whatever it runs on:
@@ -558,7 +561,7 @@ becomes a form input.
 | `true_value` / `false_value` | string   | Strings substituted for a `boolean` when on/off (default `true`/`false`).                                                                                                        |
 | `editable`                   | bool     | Expose a post-creation edit button. Requires `path`.                                                                                                                             |
 | `path`                       | string   | YAML path on the live `Cluster` to write edits to.                                                                                                                               |
-| `visible_groups`             | []string | Restrict who can see/edit. Empty = everyone. Admins always see.                                                                                                                  |
+| `visible_groups`             | []string | Restrict who can see/edit, and set at creation. Empty = everyone. Admins always see.                                                                                             |
 | `recompute_on`               | []string | List of fields whose change should re-resolve this parameter. Useful when a parameter depends on another but the dependency can't be inferred from `constrain` metadata.         |
 | `implies`                    | list     | Declares fields this parameter sets when edited. Each entry is `{field, source}` where `field` is the target field and `source` is a map of allowed values to the value to push. |
 | `addons`                     | []string | Add-ons this parameter controls, for the UI to link them (see [Linking parameters to add-ons](#linking-parameters-to-add-ons)). Label-writing parameters are linked automatically. |
