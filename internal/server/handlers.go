@@ -64,7 +64,7 @@ func (s *Server) handleUserInfo(c *gin.Context) {
 		return
 	}
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	isAdmin := auth.CheckUserGroups(user.Groups, adminGroups)
 
 	userWithAdmin := *user
@@ -115,10 +115,7 @@ func (s *Server) handleGetUserGroups(c *gin.Context) {
 		return
 	}
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
-	if len(adminGroups) == 0 {
-		adminGroups = []string{"cluster-admin"}
-	}
+	adminGroups := auth.AdminGroups()
 
 	isAdmin := auth.CheckUserGroups(user.Groups, adminGroups)
 
@@ -137,18 +134,12 @@ func (s *Server) handleGetUserPermissions(c *gin.Context) {
 		return
 	}
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
-	if len(adminGroups) == 0 {
-		adminGroups = []string{"cluster-admin"}
-	}
+	adminGroups := auth.AdminGroups()
 	isAdmin := auth.CheckUserGroups(user.Groups, adminGroups)
 
 	canCreate := isAdmin
 	if !canCreate {
-		creatorGroups := viper.GetStringSlice("cluster.creator_groups")
-		if len(creatorGroups) == 0 {
-			creatorGroups = adminGroups
-		}
+		creatorGroups := auth.CreatorGroups()
 		canCreate = auth.CheckUserGroups(user.Groups, creatorGroups)
 	}
 
@@ -358,18 +349,12 @@ func (s *Server) handleCreateCluster(c *gin.Context) {
 		return
 	}
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
-	if len(adminGroups) == 0 {
-		adminGroups = []string{"cluster-admin"}
-	}
+	adminGroups := auth.AdminGroups()
 
 	isAdmin := auth.CheckUserGroups(user.Groups, adminGroups)
 
 	if !isAdmin {
-		creatorGroups := viper.GetStringSlice("cluster.creator_groups")
-		if len(creatorGroups) == 0 {
-			creatorGroups = adminGroups
-		}
+		creatorGroups := auth.CreatorGroups()
 
 		canCreate := auth.CheckUserGroups(user.Groups, creatorGroups)
 		if !canCreate {
@@ -526,16 +511,10 @@ func (s *Server) handlePreviewCluster(c *gin.Context) {
 		return
 	}
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
-	if len(adminGroups) == 0 {
-		adminGroups = []string{"cluster-admin"}
-	}
+	adminGroups := auth.AdminGroups()
 	isAdmin := auth.CheckUserGroups(user.Groups, adminGroups)
 	if !isAdmin {
-		creatorGroups := viper.GetStringSlice("cluster.creator_groups")
-		if len(creatorGroups) == 0 {
-			creatorGroups = adminGroups
-		}
+		creatorGroups := auth.CreatorGroups()
 		if !auth.CheckUserGroups(user.Groups, creatorGroups) {
 			slog.Warn("User attempted to preview cluster without create permission", "username", user.Username, "user_groups", user.Groups)
 			c.JSON(http.StatusForbidden, gin.H{"error": "You don't have permission to create clusters"})
@@ -821,7 +800,7 @@ func (s *Server) handleEditClusterGroups(c *gin.Context) {
 		return
 	}
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	isAdmin := auth.CheckUserGroups(user.Groups, adminGroups)
 
 	if isAdmin {

@@ -306,17 +306,14 @@ func (s *Server) canUserModifyCluster(user *auth.UserInfo, target *watcher.Clust
 		return false
 	}
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	isAdmin := auth.CheckUserGroups(user.Groups, adminGroups)
 
 	if isAdmin {
 		return true
 	}
 
-	creatorGroups := viper.GetStringSlice("cluster.creator_groups")
-	if len(creatorGroups) == 0 {
-		creatorGroups = adminGroups
-	}
+	creatorGroups := auth.CreatorGroups()
 
 	isCreatorGroupMember := auth.CheckUserGroups(user.Groups, creatorGroups)
 	if !isCreatorGroupMember {

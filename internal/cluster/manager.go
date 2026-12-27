@@ -471,10 +471,7 @@ func (m *Manager) buildClusterObject(ctx context.Context, req CreateClusterReque
 	// Set default groups if not provided
 	groups := req.Groups
 	if groups == "" {
-		adminGroups := viper.GetStringSlice("cluster.admin_groups")
-		if len(adminGroups) == 0 {
-			adminGroups = []string{"cluster-admin"}
-		}
+		adminGroups := auth.AdminGroups()
 		groups = strings.Join(adminGroups, ",")
 		slog.Debug("Using admin groups as default for cluster", "cluster_name", req.Name, "groups", groups, "admin_groups", adminGroups)
 	} else {

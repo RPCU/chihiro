@@ -195,7 +195,7 @@ func UserCanEditField(visibleGroups, userGroups []string) bool {
 	if len(visibleGroups) == 0 {
 		return true
 	}
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	if auth.CheckUserGroups(userGroups, adminGroups) {
 		return true
 	}

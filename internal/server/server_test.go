@@ -95,3 +95,17 @@ func TestUnknownCreatorIsNobody(t *testing.T) {
 		t.Fatal("anyone could modify a cluster without a creator")
 	}
 }
+
+// Without admin groups in the configuration nobody is an admin by accident.
+func TestNoConfiguredAdminGroupsIsNobody(t *testing.T) {
+	viper.Set("cluster.admin_groups", nil)
+	viper.Set("cluster.creator_groups", nil)
+	s := &Server{}
+	target := &watcher.ClusterInfo{Name: "c", Namespace: "default", Creator: "someone", Groups: []string{"team"}}
+	if s.canUserModifyCluster(&auth.UserInfo{Username: "x", Groups: []string{"other"}}, target) {
+		t.Fatal("anyone could modify any cluster")
+	}
+	if !s.canUserModifyCluster(&auth.UserInfo{Username: "x", Groups: []string{"cluster-admin"}}, target) {
+		t.Fatal("the default admin group must keep working")
+	}
+}

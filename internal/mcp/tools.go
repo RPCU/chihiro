@@ -27,7 +27,7 @@ type toolDeps struct {
 }
 
 func (d *toolDeps) isAdmin() bool {
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	return auth.CheckUserGroups(d.user.Groups, adminGroups)
 }
 
@@ -38,10 +38,7 @@ func (d *toolDeps) canModify(target *watcher.ClusterInfo) bool {
 	if d.isAdmin() {
 		return true
 	}
-	creatorGroups := viper.GetStringSlice("cluster.creator_groups")
-	if len(creatorGroups) == 0 {
-		creatorGroups = viper.GetStringSlice("cluster.admin_groups")
-	}
+	creatorGroups := auth.CreatorGroups()
 	if !auth.CheckUserGroups(d.user.Groups, creatorGroups) {
 		return false
 	}
@@ -457,14 +454,11 @@ func handleCreateCluster(ctx context.Context, _ *mcp.CallToolRequest, input map[
 		}, nil, nil
 	}
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	isAdmin := auth.CheckUserGroups(deps.user.Groups, adminGroups)
 
 	if !isAdmin {
-		creatorGroups := viper.GetStringSlice("cluster.creator_groups")
-		if len(creatorGroups) == 0 {
-			creatorGroups = adminGroups
-		}
+		creatorGroups := auth.CreatorGroups()
 		if !auth.CheckUserGroups(deps.user.Groups, creatorGroups) {
 			return &mcp.CallToolResult{
 				IsError: true,

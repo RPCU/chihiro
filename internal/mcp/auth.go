@@ -25,7 +25,7 @@ func Authenticate(r *http.Request) (*MCPUser, bool) {
 		slog.Debug("MCP devmode: using default admin user")
 		return &MCPUser{
 			Username: "mcp-devmode",
-			Groups:   viper.GetStringSlice("cluster.admin_groups"),
+			Groups:   auth.AdminGroups(),
 		}, true
 	}
 
@@ -53,7 +53,7 @@ func Authenticate(r *http.Request) (*MCPUser, bool) {
 
 	slog.Debug("MCP request authenticated via API key")
 
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	return &MCPUser{
 		Username: "mcp-user",
 		Groups:   adminGroups,

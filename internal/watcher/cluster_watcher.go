@@ -335,11 +335,7 @@ func NewClusterWatcher(kubeconfig string) (*ClusterWatcher, error) {
 	}
 
 	// Load admin groups from config
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
-	if len(adminGroups) == 0 {
-		slog.Warn("No admin groups configured, using default")
-		adminGroups = []string{"cluster-admin"}
-	}
+	adminGroups := auth.AdminGroups()
 
 	slog.Info("Initialized cluster watcher", "admin_groups", adminGroups)
 
