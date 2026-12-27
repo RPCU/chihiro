@@ -1,14 +1,17 @@
 package watcher
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +22,7 @@ import (
 	"github.com/Bealvio/chihiro/internal/sveltos"
 	"github.com/gorilla/websocket"
 	"github.com/spf13/viper"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -26,6 +30,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/utils/ptr"
 )
 
 // checkWebSocketOrigin validates the WebSocket Origin header to prevent
@@ -133,13 +138,19 @@ type ClusterInfo struct {
 	ControlPlaneRef    *ObjectRef     `json:"controlPlaneRef,omitempty"`
 	Paused             bool           `json:"paused,omitempty"`
 	Deleting           bool           `json:"deleting,omitempty"`
+
+	resourceVersion string
 }
+
+func (c *ClusterInfo) key() string { return sveltos.ClusterKey(c.Namespace, c.Name) }
 
 // clusterSelectors are the label selectors the watcher lists and watches. A
 // Kubernetes label selector cannot express OR across two different keys, so
 // each kind of cluster gets its own List/Watch and the results are merged into
 // the shared cache. A cluster matched by both selectors is stored once.
 var clusterSelectors = []string{cluster.ManagedSelector, cluster.ReadOnlySelector}
+
+const watchTime = 10 * time.Minute
 
 // OIDCProber reports whether a kubeconfig (with its OIDC apiserver flags) can
 // currently be reconstituted for a cluster. It is satisfied by
@@ -154,7 +165,7 @@ type ClusterWatcher struct {
 	client      dynamic.Interface
 	resolver    *capi.Resolver
 	clusterGVR  schema.GroupVersionResource
-	clusters    map[string]*ClusterInfo
+	clusters    map[string]*ClusterInfo // by ClusterInfo.key; replaced, never changed in place
 	mutex       sync.RWMutex
 	clients     map[*websocket.Conn]*UserWebSocketClient
 	upgrader    websocket.Upgrader
@@ -177,6 +188,8 @@ type ClusterWatcher struct {
 	// sveltos.ClusterKey(namespace, name).
 	sveltosEnabled bool
 	sveltosStatus  map[string]*sveltos.ClusterStatus
+	// checkNow asks for a readiness check ahead of the next periodic one.
+	checkNow chan struct{}
 }
 
 // EnableSveltos marks the Sveltos integration as enabled, so every cluster
@@ -195,10 +208,10 @@ func (cw *ClusterWatcher) SetSveltosStatus(status map[string]*sveltos.ClusterSta
 	cw.sveltosStatus = status
 	// Swap in shallow copies rather than mutating in place: pointers handed
 	// out by GetClustersForUser may be being marshalled concurrently.
-	for name, c := range cw.clusters {
+	for key, c := range cw.clusters {
 		updated := *c
 		cw.attachSveltosLocked(&updated)
-		cw.clusters[name] = &updated
+		cw.clusters[key] = &updated
 	}
 	cw.mutex.Unlock()
 
@@ -211,34 +224,90 @@ func (cw *ClusterWatcher) attachSveltosLocked(c *ClusterInfo) {
 	if !cw.sveltosEnabled {
 		return
 	}
-	if st, ok := cw.sveltosStatus[sveltos.ClusterKey(c.Namespace, c.Name)]; ok {
+	if st, ok := cw.sveltosStatus[c.key()]; ok {
 		c.Sveltos = st
 		return
 	}
 	c.Sveltos = &sveltos.ClusterStatus{Profiles: []sveltos.ProfileStatus{}}
 }
 
-// addSourceLocked records that selector currently matches name.
+// storeLocked puts what a selector's list or watch returned in the cache, unless
+// the cache already holds something newer. What only a readiness check can tell
+// is carried over; a cluster that is new, or answers elsewhere now, is checked
+// right away.
 // Callers must hold cw.mutex for writing.
-func (cw *ClusterWatcher) addSourceLocked(name, selector string) {
-	if cw.clusterSources[name] == nil {
-		cw.clusterSources[name] = make(map[string]bool, len(clusterSelectors))
+func (cw *ClusterWatcher) storeLocked(c *ClusterInfo, selector string) {
+	key := c.key()
+	if cw.clusterSources[key] == nil {
+		cw.clusterSources[key] = make(map[string]bool, len(clusterSelectors))
 	}
-	cw.clusterSources[name][selector] = true
+	cw.clusterSources[key][selector] = true
+
+	previous := cw.clusters[key]
+	if previous != nil {
+		if newerVersion(previous.resourceVersion, c.resourceVersion) {
+			return
+		}
+		c.KubeconfigReady = previous.KubeconfigReady
+	}
+	if previous != nil && previous.APIEndpoint == c.APIEndpoint {
+		c.Ready = previous.Ready
+	} else {
+		cw.requestCheck()
+	}
+	cw.attachSveltosLocked(c)
+	cw.clusters[key] = c
 }
 
-// dropSourceLocked records that selector no longer matches name and reports
-// whether the cluster has now stopped matching every selector, meaning the
-// object is genuinely gone rather than merely relabelled.
+// dropLocked records that selector no longer matches the cluster, and forgets
+// the cluster once no selector does: the object is then genuinely gone rather
+// than merely relabelled.
 // Callers must hold cw.mutex for writing.
-func (cw *ClusterWatcher) dropSourceLocked(name, selector string) bool {
-	sources := cw.clusterSources[name]
+func (cw *ClusterWatcher) dropLocked(key, selector string) {
+	sources := cw.clusterSources[key]
 	delete(sources, selector)
 	if len(sources) > 0 {
-		return false
+		return
 	}
-	delete(cw.clusterSources, name)
-	return true
+	delete(cw.clusterSources, key)
+	delete(cw.clusters, key)
+}
+
+// syncSelector makes the cache match a complete list for one selector.
+func (cw *ClusterWatcher) syncSelector(list *unstructured.UnstructuredList, selector string) {
+	found := make(map[string]bool, len(list.Items))
+	cw.mutex.Lock()
+	defer cw.mutex.Unlock()
+	for i := range list.Items {
+		c := parseCluster(&list.Items[i])
+		found[c.key()] = true
+		cw.storeLocked(c, selector)
+	}
+	for key, sources := range cw.clusterSources {
+		if !sources[selector] || found[key] {
+			continue
+		}
+		// Created after the list was made.
+		if c := cw.clusters[key]; c != nil && newerVersion(c.resourceVersion, list.GetResourceVersion()) {
+			continue
+		}
+		cw.dropLocked(key, selector)
+	}
+}
+
+// newerVersion compares two resource versions. Unknown ones are not newer.
+func newerVersion(a, b string) bool {
+	x, errX := strconv.ParseUint(a, 10, 64)
+	y, errY := strconv.ParseUint(b, 10, 64)
+	return errX == nil && errY == nil && x > y
+}
+
+// requestCheck asks for a readiness check soon. One waiting request is enough.
+func (cw *ClusterWatcher) requestCheck() {
+	select {
+	case cw.checkNow <- struct{}{}:
+	default:
+	}
 }
 
 // SetOIDCProber registers the prober used to determine whether each cluster's
@@ -272,19 +341,33 @@ type UserWebSocketClient struct {
 	Conn   *websocket.Conn
 	Groups []string
 	// writeMu serializes writes to Conn. gorilla/websocket permits only one
-	// concurrent writer per connection, and multiple goroutines (the watch
+	// concurrent writer per connection, and several goroutines (the watch
 	// loop, readiness monitor, and manual refreshes) can broadcast at once.
 	writeMu sync.Mutex
+	// last is what the client was sent last, to not send it again.
+	last []byte
 }
 
-// writeMessage serializes writes to the underlying connection so concurrent
-// broadcasts never write to the same socket at the same time. A bounded write
-// deadline prevents a slow/dead client from stalling the broadcaster.
-func (c *UserWebSocketClient) writeMessage(messageType int, data []byte) error {
+// sendClusters sends the client its clusters if they changed. They are read
+// under the write lock, so the last message always holds the latest state. A
+// bounded write deadline prevents a slow or dead client from piling up work.
+func (cw *ClusterWatcher) sendClusters(c *UserWebSocketClient) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
+	data, err := json.Marshal(map[string]any{"clusters": cw.GetClustersForUser(c.Groups)})
+	if err != nil {
+		slog.Error("Failed to marshal clusters for websocket", "error", err)
+		return nil
+	}
+	if bytes.Equal(data, c.last) {
+		return nil
+	}
 	_ = c.Conn.SetWriteDeadline(time.Now().Add(wsWriteWait))
-	return c.Conn.WriteMessage(messageType, data)
+	if err := c.Conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		return err
+	}
+	c.last = data
+	return nil
 }
 
 // PingClient sends a WebSocket ping through the serialized writer. It returns an
@@ -347,6 +430,7 @@ func NewClusterWatcher(kubeconfig string) (*ClusterWatcher, error) {
 		clusters:       make(map[string]*ClusterInfo),
 		clusterSources: make(map[string]map[string]bool),
 		clients:        make(map[*websocket.Conn]*UserWebSocketClient),
+		checkNow:       make(chan struct{}, 1),
 		adminGroups:    adminGroups,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: checkWebSocketOrigin,
@@ -358,7 +442,6 @@ func (cw *ClusterWatcher) Start(ctx context.Context) {
 	for _, selector := range clusterSelectors {
 		go cw.watchClusters(ctx, selector)
 	}
-	go cw.loadInitialClusters(ctx)
 	go cw.monitorClusterReadiness(ctx)
 }
 
@@ -367,103 +450,75 @@ func (cw *ClusterWatcher) listClusters(ctx context.Context, selector string) (*u
 	return cw.client.Resource(cw.clusterGVR).List(ctx, metav1.ListOptions{LabelSelector: selector})
 }
 
-func (cw *ClusterWatcher) loadInitialClusters(ctx context.Context) {
-	// Load chihiro-managed clusters and read-only ones. A failure on either
-	// selector is logged and skipped rather than aborting: surfacing the
-	// clusters we did manage to list beats showing an empty dashboard.
-	for _, selector := range clusterSelectors {
-		list, err := cw.listClusters(ctx, selector)
-		if err != nil {
-			slog.Error("Failed to load initial clusters", "selector", selector, "error", err)
+// watchClusters keeps the cluster cache in sync with every CAPI Cluster
+// matching selector. One goroutine runs per entry in clusterSelectors.
+//
+// A watch ends after watchTime. Listing again before the next one also catches
+// what was deleted in between.
+func (cw *ClusterWatcher) watchClusters(ctx context.Context, selector string) {
+	for ctx.Err() == nil {
+		pause := time.Second
+		if err := cw.watchOnce(ctx, selector); err != nil && ctx.Err() == nil {
+			slog.Error("Failed to watch clusters, trying again", "selector", selector, "error", err)
+			pause = 5 * time.Second
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
+		}
+	}
+}
+
+func (cw *ClusterWatcher) watchOnce(ctx context.Context, selector string) error {
+	list, err := cw.listClusters(ctx, selector)
+	if err != nil {
+		return err
+	}
+	slog.Debug("Listed clusters", "selector", selector, "count", len(list.Items))
+	cw.syncSelector(list, selector)
+	cw.broadcastUpdate()
+
+	watcher, err := cw.client.Resource(cw.clusterGVR).Watch(ctx, metav1.ListOptions{
+		LabelSelector:   selector,
+		ResourceVersion: list.GetResourceVersion(),
+		TimeoutSeconds:  ptr.To(int64(watchTime.Seconds())),
+	})
+	if err != nil {
+		return err
+	}
+	defer watcher.Stop()
+
+	for event := range watcher.ResultChan() {
+		if event.Type == watch.Error {
+			return apierrors.FromObject(event.Object)
+		}
+		obj, ok := event.Object.(*unstructured.Unstructured)
+		if !ok {
+			slog.Warn("Unexpected object type in watch event", "type", fmt.Sprintf("%T", event.Object))
 			continue
 		}
 
-		slog.Info("Loaded initial clusters", "selector", selector, "count", len(list.Items))
-
+		clusterInfo := parseCluster(obj)
 		cw.mutex.Lock()
-		for _, item := range list.Items {
-			clusterInfo := cw.parseCluster(&item)
-			cw.attachSveltosLocked(clusterInfo)
-			cw.clusters[clusterInfo.Name] = clusterInfo
-			cw.addSourceLocked(clusterInfo.Name, selector)
+		switch event.Type {
+		case watch.Added, watch.Modified:
+			cw.storeLocked(clusterInfo, selector)
+		case watch.Deleted:
+			// Also reported when the object stops matching this selector but
+			// still exists. While it matches another one the entry stays: that
+			// selector's watch delivers the state after the relabelling.
+			cw.dropLocked(clusterInfo.key(), selector)
 		}
 		cw.mutex.Unlock()
+		cw.broadcastUpdate()
 	}
-
-	cw.broadcastUpdate()
-
-	// Probe kubeconfig/endpoint readiness immediately so clusters that already
-	// existed before this restart reflect their true state right away, rather
-	// than waiting for the first periodic monitor tick.
-	cw.checkAllClustersReadiness()
+	return nil
 }
 
-// watchClusters keeps the cluster cache in sync with every CAPI Cluster
-// matching selector. One goroutine runs per entry in clusterSelectors.
-func (cw *ClusterWatcher) watchClusters(ctx context.Context, selector string) {
-	gvr := cw.clusterGVR
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-			watcher, err := cw.client.Resource(gvr).Watch(ctx, metav1.ListOptions{
-				LabelSelector: selector,
-			})
-			if err != nil {
-				slog.Error("Failed to create cluster watcher", "selector", selector, "error", err)
-				time.Sleep(5 * time.Second)
-				continue
-			}
-
-			for event := range watcher.ResultChan() {
-				if event.Type == watch.Error {
-					slog.Error("Watch error received", "object", event.Object)
-					break
-				}
-
-				obj, ok := event.Object.(*unstructured.Unstructured)
-				if !ok {
-					slog.Warn("Unexpected object type in watch event", "type", fmt.Sprintf("%T", event.Object))
-					continue
-				}
-
-				clusterInfo := cw.parseCluster(obj)
-
-				cw.mutex.Lock()
-				switch event.Type {
-				case watch.Added, watch.Modified:
-					// Preserve the last-probed kubeconfig readiness so a re-parse
-					// from a watch event doesn't flip the UI button off until the
-					// next periodic probe re-confirms it.
-					if prev, ok := cw.clusters[clusterInfo.Name]; ok {
-						clusterInfo.KubeconfigReady = prev.KubeconfigReady
-					}
-					cw.attachSveltosLocked(clusterInfo)
-					cw.clusters[clusterInfo.Name] = clusterInfo
-					cw.addSourceLocked(clusterInfo.Name, selector)
-				case watch.Deleted:
-					// A selector-scoped watch also reports Deleted when the
-					// object stops matching this selector but still exists, so
-					// only evict once no selector matches it anymore. When the
-					// cluster still matches another selector the cache entry is
-					// left untouched: that selector's watch delivers the
-					// authoritative post-relabel state as a Modified event.
-					if cw.dropSourceLocked(clusterInfo.Name, selector) {
-						delete(cw.clusters, clusterInfo.Name)
-					}
-				}
-				cw.mutex.Unlock()
-
-				cw.broadcastUpdate()
-			}
-			watcher.Stop()
-		}
-	}
-}
-
-func (cw *ClusterWatcher) parseCluster(obj *unstructured.Unstructured) *ClusterInfo {
+// parseCluster reads a Cluster object. It runs under the cache lock, so it must
+// not wait for anything: whether the API answers is found out by the readiness
+// check.
+func parseCluster(obj *unstructured.Unstructured) *ClusterInfo {
 	spec, _ := obj.Object["spec"].(map[string]interface{})
 	status, _ := obj.Object["status"].(map[string]interface{})
 
@@ -489,6 +544,8 @@ func (cw *ClusterWatcher) parseCluster(obj *unstructured.Unstructured) *ClusterI
 		// the read-only label is recognised on the managed watch too.
 		ReadOnly: cluster.IsReadOnlyLabelValue(obj.GetLabels()[cluster.ReadOnlyLabel]),
 		Deleting: obj.GetDeletionTimestamp() != nil,
+
+		resourceVersion: obj.GetResourceVersion(),
 	}
 	parseClusterDetails(clusterInfo, spec, status)
 
@@ -506,7 +563,7 @@ func (cw *ClusterWatcher) parseCluster(obj *unstructured.Unstructured) *ClusterI
 			port := toInt(controlPlaneEndpoint["port"])
 			if port > 0 {
 				clusterInfo.APIEndpoint = fmt.Sprintf("https://%s:%d", host, port)
-				slog.Info("Parsed cluster API endpoint from status", "cluster", clusterInfo.Name, "endpoint", clusterInfo.APIEndpoint)
+				slog.Debug("Parsed cluster API endpoint from status", "cluster", clusterInfo.Name, "endpoint", clusterInfo.APIEndpoint)
 			} else {
 				slog.Warn("controlPlaneEndpoint missing port", "cluster", clusterInfo.Name, "endpoint_data", controlPlaneEndpoint)
 			}
@@ -525,7 +582,7 @@ func (cw *ClusterWatcher) parseCluster(obj *unstructured.Unstructured) *ClusterI
 				port := toInt(controlPlaneEndpoint["port"])
 				if port > 0 {
 					clusterInfo.APIEndpoint = fmt.Sprintf("https://%s:%d", host, port)
-					slog.Info("Parsed cluster API endpoint from spec", "cluster", clusterInfo.Name, "endpoint", clusterInfo.APIEndpoint)
+					slog.Debug("Parsed cluster API endpoint from spec", "cluster", clusterInfo.Name, "endpoint", clusterInfo.APIEndpoint)
 				} else {
 					slog.Warn("controlPlaneEndpoint missing port in spec", "cluster", clusterInfo.Name, "endpoint_data", controlPlaneEndpoint)
 				}
@@ -717,19 +774,11 @@ func (cw *ClusterWatcher) parseCluster(obj *unstructured.Unstructured) *ClusterI
 		}
 	}
 
-	if clusterInfo.APIEndpoint != "" {
-		clusterInfo.Ready = cw.testAPIEndpointReachability(clusterInfo.APIEndpoint)
-		slog.Info("API endpoint reachability test result", "cluster", clusterInfo.Name, "endpoint", clusterInfo.APIEndpoint, "ready", clusterInfo.Ready)
-	} else {
-		slog.Warn("No API endpoint available for readiness test", "cluster", clusterInfo.Name)
-		clusterInfo.Ready = false
-	}
-
 	return clusterInfo
 }
 
 // sortClusters orders clusters by age, newest first (CreatedAt descending),
-// with the cluster name as a stable tie-breaker. The watcher stores clusters in
+// with the name, then the namespace as a stable tie-breaker. The watcher stores clusters in
 // a map, whose iteration order is nondeterministic, so every consumer-facing
 // slice is sorted here to keep the displayed ordering consistent across
 // rebuilds and WebSocket updates.
@@ -738,7 +787,10 @@ func sortClusters(clusters []*ClusterInfo) {
 		if !clusters[i].CreatedAt.Equal(clusters[j].CreatedAt) {
 			return clusters[i].CreatedAt.After(clusters[j].CreatedAt)
 		}
-		return clusters[i].Name < clusters[j].Name
+		if clusters[i].Name != clusters[j].Name {
+			return clusters[i].Name < clusters[j].Name
+		}
+		return clusters[i].Namespace < clusters[j].Namespace
 	})
 }
 
@@ -821,27 +873,33 @@ func (cw *ClusterWatcher) canUserAccessCluster(cluster *ClusterInfo, userGroups 
 	return false
 }
 
+// probeClient asks clusters whether they answer. It sends no credentials and
+// only looks at the status, so the certificate does not matter. A cluster's
+// address must not lead it anywhere else.
+var probeClient = &http.Client{
+	Timeout: 5 * time.Second,
+	Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		IdleConnTimeout: 90 * time.Second,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 // testAPIEndpointReachability tests if the cluster API endpoint is reachable
-func (cw *ClusterWatcher) testAPIEndpointReachability(endpoint string) bool {
-	client := &http.Client{
-		Timeout: 5 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true,
-			},
-		},
-	}
-
-	testURL := endpoint + "/api"
-
-	slog.Info("Testing API endpoint reachability", "url", testURL)
-
-	resp, err := client.Get(testURL)
+func testAPIEndpointReachability(ctx context.Context, endpoint string) bool {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/api", nil)
 	if err != nil {
-		slog.Warn("API endpoint unreachable", "url", testURL, "error", err)
+		slog.Warn("Invalid API endpoint", "endpoint", endpoint, "error", err)
+		return false
+	}
+	resp, err := probeClient.Do(request)
+	if err != nil {
+		slog.Debug("API endpoint unreachable", "endpoint", endpoint, "error", err)
 		return false
 	}
 	defer resp.Body.Close()
+	// Read to the end, so the connection can be used again.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 
 	// A working API server responds to /api. 200 means anonymous access is
 	// allowed; 401/403 mean the server is up and authenticating/authorizing
@@ -849,11 +907,9 @@ func (cw *ClusterWatcher) testAPIEndpointReachability(endpoint string) bool {
 	// endpoint is reachable and ready.
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusUnauthorized, http.StatusForbidden:
-		slog.Info("API endpoint reachable and ready", "url", testURL, "status_code", resp.StatusCode)
 		return true
 	}
-
-	slog.Warn("API endpoint returned unexpected status", "url", testURL, "status_code", resp.StatusCode)
+	slog.Debug("API endpoint returned unexpected status", "endpoint", endpoint, "status_code", resp.StatusCode)
 	return false
 }
 
@@ -870,136 +926,70 @@ func (cw *ClusterWatcher) monitorClusterReadiness(ctx context.Context) {
 			slog.Info("Stopping cluster readiness monitoring")
 			return
 		case <-ticker.C:
-			cw.checkAllClustersReadiness()
+		case <-cw.checkNow:
 		}
+		cw.checkAllClustersReadiness(ctx)
 	}
 }
 
-// checkAllClustersReadiness checks readiness for all clusters and updates their status
-func (cw *ClusterWatcher) checkAllClustersReadiness() {
-	// Copy cluster list to avoid holding lock during network calls
-	cw.mutex.RLock()
-	clustersCopy := make([]*ClusterInfo, 0, len(cw.clusters))
-	for _, cluster := range cw.clusters {
-		clustersCopy = append(clustersCopy, cluster)
-	}
-	cw.mutex.RUnlock()
-
+// checkAllClustersReadiness checks readiness for all clusters and updates their
+// status. Only the monitor calls it, so checks never overlap.
+func (cw *ClusterWatcher) checkAllClustersReadiness(ctx context.Context) {
 	cw.mutex.RLock()
 	prober := cw.oidcProber
 	cw.mutex.RUnlock()
 
-	// Test reachability and OIDC kubeconfig readiness without holding the lock
-	// (both involve API/network calls that can be slow).
-	type readinessResult struct {
-		cluster     *ClusterInfo
-		newReady    bool
-		readyChange bool
-		newKubecfg  bool
-		kubeChange  bool
-	}
-	results := make([]readinessResult, 0)
-
-	for _, cluster := range clustersCopy {
-		res := readinessResult{cluster: cluster}
-
-		if cluster.APIEndpoint != "" {
-			newReady := cw.testAPIEndpointReachability(cluster.APIEndpoint)
-			if cluster.Ready != newReady {
-				slog.Info(
-					"Cluster readiness changed",
-					"cluster",
-					cluster.Name,
-					"endpoint",
-					cluster.APIEndpoint,
-					"old_ready",
-					cluster.Ready,
-					"new_ready",
-					newReady,
-				)
-				res.newReady = newReady
-				res.readyChange = true
+	// All at once: one cluster that does not answer must not delay the others.
+	var wait sync.WaitGroup
+	for _, c := range cw.GetClusters() {
+		wait.Go(func() {
+			checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			ready := c.APIEndpoint != "" && testAPIEndpointReachability(checkCtx, c.APIEndpoint)
+			// Whether a kubeconfig can be made: the CAPI controllers add the
+			// OIDC flags to the control plane some time after its creation.
+			kubeconfigReady := prober != nil && prober.ProbeOIDCReady(checkCtx, c)
+			if ctx.Err() == nil && cw.setReadiness(c, ready, kubeconfigReady) {
+				cw.broadcastUpdate()
 			}
-		}
-
-		// Probe whether the kubeconfig can be reconstituted yet (control plane
-		// OIDC flags observable). The CAPI controllers populate the control
-		// plane CR (kcp/tcp) and its apiserver flags asynchronously, so this
-		// flips to true some time after creation.
-		if prober != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			newKubecfg := prober.ProbeOIDCReady(ctx, cluster)
-			cancel()
-			if cluster.KubeconfigReady != newKubecfg {
-				slog.Info("Cluster kubeconfig readiness changed", "cluster", cluster.Name, "old_ready", cluster.KubeconfigReady, "new_ready", newKubecfg)
-				res.newKubecfg = newKubecfg
-				res.kubeChange = true
-			}
-		}
-
-		if res.readyChange || res.kubeChange {
-			results = append(results, res)
-		}
+		})
 	}
-
-	// Update cluster readiness with lock (fast operation)
-	if len(results) > 0 {
-		cw.mutex.Lock()
-		for _, result := range results {
-			if c, exists := cw.clusters[result.cluster.Name]; exists {
-				if result.readyChange {
-					c.Ready = result.newReady
-				}
-				if result.kubeChange {
-					c.KubeconfigReady = result.newKubecfg
-				}
-			}
-		}
-		cw.mutex.Unlock()
-
-		// Broadcast update after releasing lock
-		cw.broadcastUpdate()
-	}
+	wait.Wait()
 }
 
+// setReadiness records the result of checking c and reports whether it changes
+// anything.
+func (cw *ClusterWatcher) setReadiness(c *ClusterInfo, ready, kubeconfigReady bool) bool {
+	cw.mutex.Lock()
+	defer cw.mutex.Unlock()
+	current := cw.clusters[c.key()]
+	if current == nil || current.APIEndpoint != c.APIEndpoint {
+		return false // gone, or moved during the check: that asked for a new one
+	}
+	if current.Ready == ready && current.KubeconfigReady == kubeconfigReady {
+		return false
+	}
+	slog.Info("Cluster readiness changed", "cluster", c.Name, "namespace", c.Namespace, "endpoint", c.APIEndpoint,
+		"ready", ready, "kubeconfig_ready", kubeconfigReady)
+	// A copy: others may be reading the current one.
+	updated := *current
+	updated.Ready, updated.KubeconfigReady = ready, kubeconfigReady
+	cw.clusters[c.key()] = &updated
+	return true
+}
+
+// broadcastUpdate sends every connected client its clusters. It does not wait
+// for them: a client on a bad connection must not hold up the others.
 func (cw *ClusterWatcher) broadcastUpdate() {
-	// Send user-specific updates to each connected client
 	cw.mutex.RLock()
-	clientsCopy := make(map[*websocket.Conn]*UserWebSocketClient)
-	for conn, client := range cw.clients {
-		clientsCopy[conn] = client
-	}
-	cw.mutex.RUnlock()
-
-	// Now send updates without holding the lock
-	var toRemove []*websocket.Conn
-	for conn, userClient := range clientsCopy {
-		clusters := cw.GetClustersForUser(userClient.Groups)
-
-		// Wrap clusters in an object so frontend can access data.clusters
-		message := map[string]interface{}{
-			"clusters": clusters,
-		}
-
-		data, err := json.Marshal(message)
-		if err != nil {
-			slog.Error("Failed to marshal clusters for websocket", "error", err)
-			continue
-		}
-
-		if err := userClient.writeMessage(websocket.TextMessage, data); err != nil {
-			conn.Close()
-			toRemove = append(toRemove, conn)
-		}
-	}
-
-	// Remove failed connections
-	if len(toRemove) > 0 {
-		cw.mutex.Lock()
-		for _, conn := range toRemove {
-			delete(cw.clients, conn)
-		}
-		cw.mutex.Unlock()
+	defer cw.mutex.RUnlock()
+	for _, client := range cw.clients {
+		go func() {
+			if err := cw.sendClusters(client); err != nil {
+				client.Conn.Close()
+				cw.RemoveWebSocketClient(client.Conn)
+			}
+		}()
 	}
 }
 
@@ -1012,13 +1002,8 @@ func (cw *ClusterWatcher) AddWebSocketClient(conn *websocket.Conn, userGroups []
 	cw.clients[conn] = client
 	cw.mutex.Unlock()
 
-	// Send initial user-specific data in consistent format
-	clusters := cw.GetClustersForUser(userGroups)
-	message := map[string]interface{}{
-		"clusters": clusters,
-	}
-	data, _ := json.Marshal(message)
-	client.writeMessage(websocket.TextMessage, data)
+	// A failure shows in the caller's read loop.
+	_ = cw.sendClusters(client)
 }
 
 func (cw *ClusterWatcher) RemoveWebSocketClient(conn *websocket.Conn) {
@@ -1070,44 +1055,13 @@ func (cw *ClusterWatcher) RefreshAndBroadcast(ctx context.Context) {
 		lists[selector] = list
 	}
 
-	// Update internal cache, preserving last-probed kubeconfig readiness so a
-	// refresh doesn't flip the UI button off until the next periodic probe.
-	cw.mutex.Lock()
-	prevReady := make(map[string]bool, len(cw.clusters))
-	for name, c := range cw.clusters {
-		prevReady[name] = c.KubeconfigReady
-	}
-	cw.clusters = make(map[string]*ClusterInfo)
-	cw.clusterSources = make(map[string]map[string]bool)
 	for _, selector := range clusterSelectors {
-		for _, item := range lists[selector].Items {
-			clusterInfo := cw.parseCluster(&item)
-			if r, ok := prevReady[clusterInfo.Name]; ok {
-				clusterInfo.KubeconfigReady = r
-			}
-			cw.attachSveltosLocked(clusterInfo)
-			cw.clusters[clusterInfo.Name] = clusterInfo
-			cw.addSourceLocked(clusterInfo.Name, selector)
-		}
+		cw.syncSelector(lists[selector], selector)
 	}
-	cw.mutex.Unlock()
-
-	// Broadcast to all connected clients
 	cw.broadcastUpdate()
-
-	// Probe kubeconfig/endpoint readiness immediately so newly listed clusters
-	// reflect their true state without waiting for the next periodic tick.
-	go cw.checkAllClustersReadiness()
+	cw.requestCheck()
 
 	slog.Debug("Cluster list refreshed and broadcast complete")
-}
-
-func getKeys(m map[string]interface{}) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	return keys
 }
 
 // toInt extracts an integer from an interface{} that may be float64, int,
