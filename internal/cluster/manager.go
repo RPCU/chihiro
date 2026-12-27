@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/spf13/viper"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -349,6 +350,30 @@ func (m *Manager) CountControlPlaneReplicas(ctx context.Context) (int64, error) 
 	return total, nil
 }
 
+// maxRenderedSize is more than etcd accepts for one object.
+const maxRenderedSize = 2 << 20
+
+var errTooLarge = errors.New("the parameters make the cluster definition too large")
+
+// checkSingleLine refuses values with a line break: they are put into the YAML
+// template as text, where a new line would add fields of its own.
+func checkSingleLine(version string, parameters map[string]string) error {
+	breaks := func(value string) bool {
+		return strings.ContainsFunc(value, func(r rune) bool {
+			return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+		})
+	}
+	if breaks(version) {
+		return errors.New("the version must be a single line")
+	}
+	for key, value := range parameters {
+		if breaks(value) {
+			return fmt.Errorf("parameter %q must be a single line", key)
+		}
+	}
+	return nil
+}
+
 // buildClusterObject renders the configured cluster template with the supplied
 // request into a fully-formed unstructured Cluster object, applying the same
 // parameter resolution, built-in injection, worker-group injection and
@@ -440,6 +465,9 @@ func (m *Manager) buildClusterObject(req CreateClusterRequest) (*unstructured.Un
 	if req.Parameters == nil {
 		req.Parameters = make(map[string]string)
 	}
+	if err := checkSingleLine(req.Version, req.Parameters); err != nil {
+		return nil, "", err
+	}
 	defaults := GetParameterDefaults()
 	// Resolve boolean parameters up-front to their configured on/off strings.
 	// This is kept separate from the string-default path because a boolean's
@@ -447,6 +475,11 @@ func (m *Manager) buildClusterObject(req CreateClusterRequest) (*unstructured.Un
 	// would otherwise treat as unresolved.
 	boolResolved := resolveBooleanParameters(req.Parameters)
 	resolvedParams := make(map[string]string)
+	// Values may refer to other values, or to themselves. Without a bound a few
+	// bytes of input grow until the memory is gone.
+	tooLarge := func(placeholder, value string) bool {
+		return len(templateStr)+strings.Count(templateStr, placeholder)*len(value) > maxRenderedSize
+	}
 	const maxIterations = 10
 	for iter := 0; iter < maxIterations; iter++ {
 		matches := chihiroParamRegex.FindAllStringSubmatch(templateStr, -1)
@@ -465,6 +498,9 @@ func (m *Manager) buildClusterObject(req CreateClusterRequest) (*unstructured.Un
 
 			// Boolean parameters resolve to their on/off string (possibly empty).
 			if bv, ok := boolResolved[strings.ToLower(key)]; ok {
+				if tooLarge(placeholder, bv) {
+					return nil, "", errTooLarge
+				}
 				resolvedParams[key] = bv
 				slog.Info("Replacing boolean template placeholder", "cluster_name", req.Name, "key", key, "value", bv)
 				templateStr = strings.ReplaceAll(templateStr, placeholder, bv)
@@ -489,6 +525,9 @@ func (m *Manager) buildClusterObject(req CreateClusterRequest) (*unstructured.Un
 			if value == "" {
 				slog.Warn("Template parameter has no value and no default", "cluster_name", req.Name, "key", key)
 				continue
+			}
+			if tooLarge(placeholder, value) {
+				return nil, "", errTooLarge
 			}
 			resolvedParams[key] = value
 			slog.Info("Replacing template placeholder", "cluster_name", req.Name, "key", key, "placeholder", placeholder, "value", value)
