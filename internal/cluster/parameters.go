@@ -540,3 +540,20 @@ func FilterParametersByGroups(params []TemplateParameter, userGroups []string) [
 	}
 	return filtered
 }
+
+// HiddenParameter returns the first of the given parameters that is not visible
+// to these groups, or "". The form does not offer such a parameter, so a value
+// for it was sent past the form.
+func HiddenParameter(values map[string]string, userGroups []string) string {
+	for key, cfg := range loadParameterConfig() {
+		if UserCanEditField(cfg.VisibleGroups, userGroups) {
+			continue
+		}
+		for name := range values {
+			if strings.EqualFold(name, key) {
+				return name
+			}
+		}
+	}
+	return ""
+}

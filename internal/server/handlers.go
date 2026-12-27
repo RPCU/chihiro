@@ -452,6 +452,9 @@ func (s *Server) handleCreateCluster(c *gin.Context) {
 		)
 	}
 
+	if !s.allowedCreateFields(c, user, &req) {
+		return
+	}
 	req.Creator = user.Username
 
 	if err := s.manager.CreateCluster(c.Request.Context(), req); err != nil {
@@ -469,6 +472,18 @@ func (s *Server) handleCreateCluster(c *gin.Context) {
 	})
 
 	slog.Info("Cluster creation API response sent", "username", user.Username, "cluster_name", req.Name, "status", "created")
+}
+
+// allowedCreateFields refuses parameters the user's groups may not see, and
+// resets such worker group fields to their default.
+func (s *Server) allowedCreateFields(c *gin.Context, user *auth.UserInfo, req *cluster.CreateClusterRequest) bool {
+	if hidden := cluster.HiddenParameter(req.Parameters, user.Groups); hidden != "" {
+		slog.Warn("Refused a parameter reserved to other groups", "username", user.Username, "cluster_name", req.Name, "parameter", hidden)
+		c.JSON(http.StatusForbidden, gin.H{"error": fmt.Sprintf("setting %q is not permitted for your groups", hidden)})
+		return false
+	}
+	cluster.KeepHiddenWorkerGroupFields(req.WorkerGroups, nil, user.Groups)
+	return true
 }
 
 // changeFailed reports why a cluster could not be changed. Changes are made as
@@ -534,6 +549,9 @@ func (s *Server) handlePreviewCluster(c *gin.Context) {
 		}
 	}
 
+	if !s.allowedCreateFields(c, user, &req) {
+		return
+	}
 	req.Creator = user.Username
 
 	yamlOut, err := s.manager.PreviewCluster(c.Request.Context(), req)
@@ -1169,6 +1187,7 @@ func (s *Server) handleEditWorkerGroups(c *gin.Context) {
 		return
 	}
 
+	cluster.KeepHiddenWorkerGroupFields(req.WorkerGroups, targetCluster.WorkerGroups, user.Groups)
 	if err := s.manager.UpdateClusterWorkerGroups(c.Request.Context(), clusterName, namespace, req.WorkerGroups); err != nil {
 		slog.Error(
 			"Failed to update cluster worker groups",
