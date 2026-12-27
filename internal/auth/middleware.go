@@ -112,7 +112,9 @@ func (m *Middleware) RequireAuth() gin.HandlerFunc {
 				err,
 			)
 
-			if strings.Contains(c.Request.Header.Get("Accept"), "text/html") {
+			// Chat apps that preview a link don't say they want a page.
+			preview := c.Request.Method == http.MethodGet && strings.Contains(c.Request.UserAgent(), "Discordbot")
+			if preview || strings.Contains(c.Request.Header.Get("Accept"), "text/html") {
 				slog.Debug("Redirecting browser request to login", "path", c.Request.URL.Path, "remote_addr", c.ClientIP())
 				c.Redirect(http.StatusFound, "/login")
 				c.Abort()
