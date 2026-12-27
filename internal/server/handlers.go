@@ -990,13 +990,18 @@ func (s *Server) handleEditClusterNodes(c *gin.Context) {
 	namespace := c.DefaultQuery("namespace", "capi-system")
 
 	var req struct {
-		Nodes int32 `json:"nodes"`
+		Namespace string `json:"namespace"`
+		Nodes     int32  `json:"nodes"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		slog.Error("Invalid edit nodes request body", "username", user.Username, "cluster", clusterName, "error", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
+	}
+
+	if req.Namespace != "" {
+		namespace = req.Namespace
 	}
 
 	if req.Nodes < 1 {
@@ -1215,13 +1220,18 @@ func (s *Server) handleEditClusterControlPlane(c *gin.Context) {
 	namespace := c.DefaultQuery("namespace", "capi-system")
 
 	var req struct {
-		ControlPlaneReplicas int32 `json:"controlPlaneReplicas"`
+		Namespace            string `json:"namespace"`
+		ControlPlaneReplicas int32  `json:"controlPlaneReplicas"`
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		slog.Error("Invalid edit control plane request body", "username", user.Username, "cluster", clusterName, "error", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
+	}
+
+	if req.Namespace != "" {
+		namespace = req.Namespace
 	}
 
 	if req.ControlPlaneReplicas < 1 {
