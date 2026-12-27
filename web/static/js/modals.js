@@ -1,8 +1,42 @@
 // Modal open/close functions for all dashboard modals.
 
+// What had the focus before each open modal, to give it back.
+const modalOpeners = {};
+
+function showModal(id) {
+    const overlay = document.getElementById(id);
+    modalOpeners[id] = document.activeElement;
+    overlay.style.display = 'flex';
+    const fields = Array.from(overlay.querySelectorAll('input, select, button')).filter(el => el.offsetParent && !el.disabled);
+    const first = fields.find(el => el.tagName !== 'BUTTON') || fields[0];
+    if (first) first.focus();
+}
+
+function hideModal(id) {
+    document.getElementById(id).style.display = 'none';
+    // A live update may have redrawn the button that opened it.
+    if (modalOpeners[id] && modalOpeners[id].isConnected) modalOpeners[id].focus();
+    delete modalOpeners[id];
+}
+
+// closeModal closes one the way its Cancel button does.
+function closeModal(overlay) {
+    const close = {
+        createModalOverlay: requestCloseCreateModal,
+        previewYamlModalOverlay: closePreviewYamlModal,
+        editGroupsModalOverlay: closeEditGroupsModal,
+        editWorkerGroupsModalOverlay: closeEditWorkerGroupsModal,
+        editControlPlaneModalOverlay: closeEditControlPlaneModal,
+        editVersionModalOverlay: closeEditVersionModal,
+        editParameterModalOverlay: closeEditParameterModal,
+        deleteModalOverlay: closeDeleteModal,
+    }[overlay.id];
+    if (close) close();
+}
+
 function openCreateModal() {
     resetCreateFormState();
-    document.getElementById('createModalOverlay').style.display = 'flex';
+    showModal('createModalOverlay');
     loadLimitsInfo(); // Live quota check
     renderDynamicParameters();
 
@@ -43,25 +77,21 @@ function openCreateModal() {
 }
 
 function closeCreateModal() {
-    document.getElementById('createModalOverlay').style.display = 'none';
+    hideModal('createModalOverlay');
     document.getElementById('createClusterForm').reset();
     Array.from(document.getElementById('clusterGroups').options).forEach(o => { o.selected = false; });
     resetCreateFormState();
 }
 
 function openEditGroupsModal(name, namespace, currentGroups) {
-    console.log('Opening edit modal, isAdmin:', isAdmin, 'currentGroups:', currentGroups);
     editClusterData = { name, namespace, currentGroups };
     document.getElementById('editClusterName').textContent = name;
-    document.getElementById('editGroupsModalOverlay').style.display = 'flex';
 
     if (isAdmin) {
-        console.log('Admin user - showing text input for editing');
         document.getElementById('editGroupsSection').style.display = 'none';
         document.getElementById('editGroupsTextSection').style.display = 'block';
         document.getElementById('editClusterGroupsText').value = currentGroups;
     } else {
-        console.log('Regular user - showing dropdown for editing');
         document.getElementById('editGroupsSection').style.display = 'block';
         document.getElementById('editGroupsTextSection').style.display = 'none';
 
@@ -72,17 +102,12 @@ function openEditGroupsModal(name, namespace, currentGroups) {
             // Only pre-select groups the user belongs to
             option.selected = currentGroupsList.includes(option.value) && userGroups.includes(option.value);
         });
-
-        // Show info about groups user doesn't control
-        const groupsNotOwned = currentGroupsList.filter(g => !userGroups.includes(g));
-        if (groupsNotOwned.length > 0) {
-            console.log('Cluster has groups user does not belong to:', groupsNotOwned);
-        }
     }
+    showModal('editGroupsModalOverlay');
 }
 
 function closeEditGroupsModal() {
-    document.getElementById('editGroupsModalOverlay').style.display = 'none';
+    hideModal('editGroupsModalOverlay');
     editClusterData = null;
 }
 
@@ -103,7 +128,7 @@ function openEditWorkerGroupsModal(name, namespace) {
         groups.forEach(g => addEditWorkerGroup(g));
     }
 
-    document.getElementById('editWorkerGroupsModalOverlay').style.display = 'flex';
+    showModal('editWorkerGroupsModalOverlay');
 
     // Load limits info
     fetch('/api/limits', { credentials: 'include' })
@@ -122,7 +147,7 @@ function openEditWorkerGroupsModal(name, namespace) {
 }
 
 function closeEditWorkerGroupsModal() {
-    document.getElementById('editWorkerGroupsModalOverlay').style.display = 'none';
+    hideModal('editWorkerGroupsModalOverlay');
     editNodesData = null;
 }
 
@@ -146,16 +171,15 @@ function openEditControlPlaneModal(name, namespace, currentReplicas) {
         ? `Allowed range: ${min}–${cfg.max} replicas`
         : `Minimum: ${min} replica${min === 1 ? '' : 's'}`;
 
-    document.getElementById('editControlPlaneModalOverlay').style.display = 'flex';
+    showModal('editControlPlaneModalOverlay');
 }
 
 function closeEditControlPlaneModal() {
-    document.getElementById('editControlPlaneModalOverlay').style.display = 'none';
+    hideModal('editControlPlaneModalOverlay');
     editControlPlaneData = null;
 }
 
 function openEditVersionModal(name, namespace, currentVersion) {
-    console.log('Opening edit version modal for cluster:', name, 'current version:', currentVersion);
     const cluster = currentClustersList.find(c => c.name === name && c.namespace === namespace);
     editVersionData = { name, namespace, currentVersion, cluster };
     document.getElementById('editVersionClusterName').textContent = name;
@@ -165,11 +189,11 @@ function openEditVersionModal(name, namespace, currentVersion) {
     // Clear any previous dependent-parameter preview.
     renderVersionDependents('');
 
-    document.getElementById('editVersionModalOverlay').style.display = 'flex';
+    showModal('editVersionModalOverlay');
 }
 
 function closeEditVersionModal() {
-    document.getElementById('editVersionModalOverlay').style.display = 'none';
+    hideModal('editVersionModalOverlay');
     editVersionData = null;
 }
 
@@ -203,19 +227,29 @@ function populateUpgradeVersions(currentVersion) {
 function openDeleteModal(name, namespace) {
     deleteClusterData = { name, namespace };
     document.getElementById('deleteClusterName').textContent = name;
-    document.getElementById('deleteModalOverlay').style.display = 'flex';
+    document.getElementById('deleteClusterNamespace').textContent = namespace;
+    document.getElementById('deleteConfirmName').value = '';
+    onDeleteNameInput();
+    showModal('deleteModalOverlay');
+}
+
+// Deleting needs the name typed: it takes the whole cluster and what runs on it.
+function onDeleteNameInput() {
+    const typed = document.getElementById('deleteConfirmName').value.trim();
+    document.getElementById('deleteConfirmButton').disabled = !deleteClusterData || typed !== deleteClusterData.name;
 }
 
 function closeDeleteModal() {
-    document.getElementById('deleteModalOverlay').style.display = 'none';
+    hideModal('deleteModalOverlay');
     deleteClusterData = null;
 }
 
-// Close modals when clicking outside
+// Close modals when clicking outside. The press must start there too: selecting
+// text and letting go outside is not a click on the background.
 document.querySelectorAll('.modal-overlay').forEach(overlay => {
-    overlay.addEventListener('click', function(e) {
-        if (e.target === overlay) {
-            overlay.style.display = 'none';
-        }
+    let pressed = false;
+    overlay.addEventListener('mousedown', e => { pressed = e.target === overlay; });
+    overlay.addEventListener('click', e => {
+        if (pressed && e.target === overlay) closeModal(overlay);
     });
 });

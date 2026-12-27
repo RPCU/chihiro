@@ -14,7 +14,6 @@ function loadUserInfo() {
             nameEl.title = `Groups: ${(user.groups || []).join(', ') || 'none'}`;
             userGroups = user.groups || [];
             isAdmin = user.isAdmin || false; // Use the backend's admin determination
-            console.log('User loaded:', user.username, 'Groups:', userGroups, 'IsAdmin:', isAdmin);
         })
         .catch(error => {
             console.error('Error loading user info:', error);
@@ -55,20 +54,18 @@ function loadClusters() {
     })
         .then(response => {
             if (response.status === 401 || response.status === 403) {
-                console.log('Session expired while loading clusters, reloading page...');
                 window.location.reload();
                 return;
             }
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             return response.json();
         })
         .then(clusters => {
-            if (clusters) {
-                updateClusters(clusters);
-                updateStats(clusters);
-            }
+            if (clusters) showClusters(clusters);
         })
         .catch(error => {
             console.error('Error loading clusters:', error);
+            showLoadFailure();
         });
 }
 
@@ -144,7 +141,6 @@ function loadUserPermissions() {
         .then(data => {
             canCreate = data.canCreate || false;
             isCreatorGroupMember = data.canCreate || false; // If can create, user is in creator groups
-            console.log('User permissions loaded:', 'canCreate:', canCreate, 'isAdmin:', data.isAdmin, 'isCreatorGroupMember:', isCreatorGroupMember);
 
             // Show or hide create button based on permissions
             updateCreateButtonVisibility();

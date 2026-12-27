@@ -45,13 +45,34 @@ function selectedGroupList() {
 // createWorkerGroupRows reads every worker group row, including incomplete
 // ones (collectWorkerGroups drops rows without a name).
 function createWorkerGroupRows() {
-    return Array.from(document.querySelectorAll('#createWorkerGroups .worker-group-row')).map(row => {
+    return workerGroupRows('createWorkerGroups');
+}
+
+function workerGroupRows(listId) {
+    return Array.from(document.querySelectorAll(`#${listId} .worker-group-row`)).map(row => {
         const values = {};
         row.querySelectorAll('.wg-field').forEach(input => {
             values[input.getAttribute('data-key')] = input.value.trim();
         });
         return values;
     });
+}
+
+// workerRowsError says what is wrong with the worker groups, or ''.
+function workerRowsError(rows) {
+    const field = workerGroupFieldSchema().find(f => f.key === 'replicas') || {};
+    const names = rows.map(r => r.name);
+    if (rows.length === 0) return 'Add at least one worker group.';
+    if (names.some(name => !name)) return 'Every worker group needs a name.';
+    if (new Set(names).size !== names.length) return 'Worker group names must be unique.';
+    const bad = rows.find(r => {
+        if (r.replicas === undefined) return false;
+        const n = Number(r.replicas);
+        return r.replicas === '' || !Number.isInteger(n) || n < (field.min ?? 0) || (field.max != null && n > field.max);
+    });
+    if (!bad) return '';
+    const range = field.max != null ? ` between ${field.min ?? 0} and ${field.max}` : '';
+    return `Group "${bad.name}": replicas must be a number${range}.`;
 }
 
 // validateCreateForm returns { field: message } for every invalid field.
@@ -81,27 +102,11 @@ function validateCreateForm() {
     }
 
     const rows = createWorkerGroupRows();
-    const replicasField = workerGroupFieldSchema().find(f => f.key === 'replicas') || {};
-    const names = rows.map(r => r.name).filter(Boolean);
-    if (rows.length === 0) {
-        errors.workers = 'Add at least one worker group.';
-    } else if (rows.some(r => !r.name)) {
-        errors.workers = 'Every worker group needs a name.';
-    } else if (new Set(names).size !== names.length) {
-        errors.workers = 'Worker group names must be unique.';
-    } else {
-        const bad = rows.find(r => {
-            const n = parseInt(r.replicas, 10);
-            if (r.replicas === undefined) return false;
-            return !Number.isFinite(n) || (replicasField.min != null && n < replicasField.min) || (replicasField.max != null && n > replicasField.max);
-        });
-        if (bad) {
-            const range = [replicasField.min, replicasField.max].every(v => v != null)
-                ? ` between ${replicasField.min} and ${replicasField.max}` : '';
-            errors.workers = `Group "${bad.name}": replicas must be a number${range}.`;
-        } else if (createLimits && createLimits.maxTotalNodes > 0 && workerTotal(rows) > createLimits.availableNodes) {
-            errors.workers = `${workerTotal(rows)} workers requested, only ${Math.max(0, createLimits.availableNodes)} left in the quota.`;
-        }
+    const rowsError = workerRowsError(rows);
+    if (rowsError) {
+        errors.workers = rowsError;
+    } else if (createLimits && createLimits.maxTotalNodes > 0 && workerTotal(rows) > createLimits.availableNodes) {
+        errors.workers = `${workerTotal(rows)} workers requested, only ${Math.max(0, createLimits.availableNodes)} left in the quota.`;
     }
 
     // Configured parameters (the form is novalidate, so `required` is ours).
@@ -299,16 +304,5 @@ document.addEventListener('keydown', e => {
     const top = open[open.length - 1];
     if (!top) return;
     e.preventDefault();
-    const close = {
-        createModalOverlay: requestCloseCreateModal,
-        previewYamlModalOverlay: closePreviewYamlModal,
-        editGroupsModalOverlay: closeEditGroupsModal,
-        editWorkerGroupsModalOverlay: closeEditWorkerGroupsModal,
-        editControlPlaneModalOverlay: closeEditControlPlaneModal,
-        editVersionModalOverlay: closeEditVersionModal,
-        editParameterModalOverlay: closeEditParameterModal,
-        deleteModalOverlay: closeDeleteModal,
-    }[top.id];
-    if (close) close();
-    else top.style.display = 'none';
+    closeModal(top);
 });

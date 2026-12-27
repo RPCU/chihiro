@@ -254,6 +254,12 @@
             background-color: color-mix(in srgb, var(--md-sys-color-error) 88%, var(--md-sys-color-on-surface));
         }
 
+        .btn:disabled,
+        .btn:disabled:hover {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
         /* Stats Grid */
         .stats-grid {
             display: grid;

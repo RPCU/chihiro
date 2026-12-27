@@ -167,7 +167,7 @@ function openEditParameterModal(name, namespace, key) {
         field.appendChild(input);
     }
 
-    document.getElementById('editParameterModalOverlay').style.display = 'flex';
+    showModal('editParameterModalOverlay');
     if (meta && meta.type === 'select' && Array.isArray(meta.options) &&
         meta.options.some(o => o && typeof o === 'object' && o.constrain &&
             Object.keys(o.constrain).length > 0)) {
@@ -176,7 +176,7 @@ function openEditParameterModal(name, namespace, key) {
 }
 
 function closeEditParameterModal() {
-    document.getElementById('editParameterModalOverlay').style.display = 'none';
+    hideModal('editParameterModalOverlay');
     document.getElementById('editParameterImplied').style.display = 'none';
     editParameterData = null;
 }

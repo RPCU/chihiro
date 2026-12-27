@@ -100,6 +100,11 @@
                 <!-- Clusters will be populated here -->
             </div>
 
+            <div class="empty-state" id="loadingState" role="status">
+                <span class="material-symbols-outlined spin">progress_activity</span>
+                <h3>Loading clusters…</h3>
+            </div>
+
             <div class="empty-state" id="emptyState" style="display: none;">
                 <span class="material-symbols-outlined">developer_board</span>
                 <h3>No clusters found</h3>
@@ -210,8 +215,8 @@
 
     <!-- Preview Cluster YAML Modal -->
     <div class="modal-overlay" id="previewYamlModalOverlay">
-        <div class="modal modal-wide">
-            <h3>Cluster YAML Preview</h3>
+        <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="previewYamlModalTitle">
+            <h3 id="previewYamlModalTitle">Cluster YAML Preview</h3>
             <p style="color: var(--md-sys-color-on-surface-variant); font-size: 0.85rem;">
                 This is the manifest that will be applied. Values resolved at creation time are shown as they will be applied.
             </p>
@@ -228,8 +233,8 @@
 
     <!-- Edit Groups Modal -->
     <div class="modal-overlay" id="editGroupsModalOverlay">
-        <div class="modal">
-            <h3>Edit Cluster Groups</h3>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editGroupsModalTitle">
+            <h3 id="editGroupsModalTitle">Edit Cluster Groups</h3>
             <p>Edit access groups for cluster <strong id="editClusterName"></strong></p>
             <form id="editGroupsForm">
                 <div class="form-group" id="editGroupsSection">
@@ -252,8 +257,8 @@
 
     <!-- Edit Worker Groups Modal -->
     <div class="modal-overlay" id="editWorkerGroupsModalOverlay">
-        <div class="modal modal-wide">
-            <h3>Edit Worker Groups</h3>
+        <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="editWorkerGroupsModalTitle">
+            <h3 id="editWorkerGroupsModalTitle">Edit Worker Groups</h3>
             <p>Edit worker groups for cluster <strong id="editWorkerGroupsClusterName"></strong></p>
             <form id="editWorkerGroupsForm">
                 <div class="form-group">
@@ -277,8 +282,8 @@
 
     <!-- Edit Control Plane Modal -->
     <div class="modal-overlay" id="editControlPlaneModalOverlay">
-        <div class="modal">
-            <h3>Edit Control Plane</h3>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editControlPlaneModalTitle">
+            <h3 id="editControlPlaneModalTitle">Edit Control Plane</h3>
             <p>Edit control plane replicas for cluster <strong id="editControlPlaneClusterName"></strong></p>
             <form id="editControlPlaneForm">
                 <div class="form-group">
@@ -298,8 +303,8 @@
 
     <!-- Edit Version Modal -->
     <div class="modal-overlay" id="editVersionModalOverlay">
-        <div class="modal">
-            <h3>Upgrade Cluster Version</h3>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editVersionModalTitle">
+            <h3 id="editVersionModalTitle">Upgrade Cluster Version</h3>
             <p>Upgrade Kubernetes version for cluster <strong id="editVersionClusterName"></strong></p>
             <form id="editVersionForm">
                 <div class="form-group">
@@ -323,7 +328,7 @@
 
     <!-- Edit Parameter Modal (generic) -->
     <div class="modal-overlay" id="editParameterModalOverlay">
-        <div class="modal">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editParameterTitle">
             <h3 id="editParameterTitle">Edit Parameter</h3>
             <p>Cluster <strong id="editParameterClusterName"></strong></p>
             <form id="editParameterForm">
@@ -340,14 +345,20 @@
 
     <!-- Delete Confirmation Modal -->
     <div class="modal-overlay" id="deleteModalOverlay">
-        <div class="modal">
-            <h3>Delete Cluster</h3>
-            <p>Are you sure you want to delete cluster <strong id="deleteClusterName"></strong>?</p>
-            <p style="color: var(--md-sys-color-error); font-size: 0.9rem; margin-bottom: 32px; position: relative; z-index: 2;">This action cannot be undone.</p>
-            <div style="display: flex; gap: 16px; justify-content: flex-end;">
-                <button type="button" class="btn btn-text" data-click="closeDeleteModal">Cancel</button>
-                <button type="button" class="btn danger" data-click="confirmDelete">Delete Cluster</button>
-            </div>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle">
+            <h3 id="deleteModalTitle">Delete Cluster</h3>
+            <p>Are you sure you want to delete cluster <strong id="deleteClusterName"></strong> in namespace <span id="deleteClusterNamespace"></span>?</p>
+            <p style="color: var(--md-sys-color-error); font-size: 0.9rem;">This also deletes everything that runs on it, and cannot be undone.</p>
+            <form id="deleteForm">
+                <div class="form-group">
+                    <label for="deleteConfirmName">Type the cluster's name to confirm</label>
+                    <input type="text" id="deleteConfirmName" autocomplete="off" autocapitalize="none" spellcheck="false" data-input="onDeleteNameInput">
+                </div>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-text" data-click="closeDeleteModal">Cancel</button>
+                    <button type="submit" class="btn danger" id="deleteConfirmButton" disabled>Delete Cluster</button>
+                </div>
+            </form>
         </div>
     </div>
 
