@@ -203,3 +203,42 @@ func FilterWorkerGroupFieldsByGroups(fields []WorkerGroupField, userGroups []str
 	}
 	return filtered
 }
+
+// KeepHiddenWorkerGroupFields puts back the fields these users cannot see: what
+// the group of that name has now, else the default. The form leaves them out,
+// which would erase them, and nobody may set them by going past the form.
+func KeepHiddenWorkerGroupFields(groups, current []WorkerGroup, userGroups []string) {
+	for _, field := range LoadWorkerGroupFields() {
+		if UserCanEditField(field.VisibleGroups, userGroups) {
+			continue
+		}
+		for i := range groups {
+			value := field.Default
+			for j := range current {
+				if had, ok := current[j].Values[field.Key]; ok && current[j].Name == groups[i].Name {
+					value = had
+				}
+			}
+			groups[i].set(field.Key, value)
+		}
+	}
+}
+
+// set writes a field to Values and, for the ones that have it, to their named copy.
+func (w *WorkerGroup) set(key, value string) {
+	if w.Values == nil {
+		w.Values = make(map[string]string)
+	}
+	w.Values[key] = value
+	switch key {
+	case "name":
+		w.Name = value
+	case "class":
+		w.Class = value
+	case "flavor":
+		w.Flavor = value
+	case "replicas":
+		replicas, _ := strconv.ParseInt(value, 10, 32)
+		w.Replicas = int32(replicas)
+	}
+}

@@ -196,3 +196,40 @@ func TestLimitsHoldForEdits(t *testing.T) {
 		t.Errorf("a fleet over the limit must be able to shrink: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestFieldsReservedToOtherGroups(t *testing.T) {
+	existing := testCluster("mgmt", "a", 1)
+	existing["metadata"].(map[string]any)["annotations"].(map[string]any)["chihiro.io/worker-groups"] = `[{"name":"w","flavor":"huge","replicas":1}]`
+	s, kube := testServer(t, existing)
+	admins := []any{"admins"}
+	viper.Set("cluster.template", "spec:\n  open: {{ chihiro.open }}\n  secret: {{ chihiro.reserved }}\n")
+	viper.Set("cluster.parameters", map[string]any{
+		"open":     map[string]any{"default": "a"},
+		"reserved": map[string]any{"default": "b", "visible_groups": admins},
+	})
+	viper.Set("cluster.worker_group_fields", map[string]any{
+		"name":     map[string]any{},
+		"replicas": map[string]any{"type": "number"},
+		"flavor":   map[string]any{"default": "small", "visible_groups": admins},
+	})
+
+	create := func(parameters string) *httptest.ResponseRecorder {
+		return call(s.handlePreviewCluster, "", `{"name":"new","groups":"team","workerGroups":[{"name":"w","flavor":"huge","replicas":1}],"parameters":`+parameters+`}`)
+	}
+	if w := create(`{"Reserved":"mine"}`); w.Code != http.StatusForbidden {
+		t.Errorf("a reserved parameter was accepted: %d %s", w.Code, w.Body)
+	}
+	w := create(`{"open":"mine"}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "open: mine") || !strings.Contains(w.Body.String(), "secret: b") {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+	if strings.Contains(w.Body.String(), "huge") || !strings.Contains(w.Body.String(), "small") {
+		t.Errorf("a reserved worker group field was accepted: %s", w.Body)
+	}
+
+	w = call(s.handleEditWorkerGroups, "a", `{"namespace":"mgmt","workerGroups":[{"name":"w","replicas":2},{"name":"x","flavor":"huge","replicas":1}]}`)
+	written, _ := json.Marshal(kube.clusters["mgmt/a"]["spec"])
+	if w.Code != http.StatusOK || strings.Count(string(written), "huge") != 1 || strings.Count(string(written), "small") != 1 {
+		t.Errorf("the hidden field must keep its value, and the new group the default: %d %s", w.Code, written)
+	}
+}
