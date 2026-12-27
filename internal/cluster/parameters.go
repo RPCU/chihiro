@@ -528,7 +528,7 @@ func humanizeKey(key string) string {
 // VisibleGroups list is visible to everyone. Admins (users in the
 // cluster.admin_groups) always see all parameters.
 func FilterParametersByGroups(params []TemplateParameter, userGroups []string) []TemplateParameter {
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	if auth.CheckUserGroups(userGroups, adminGroups) {
 		return params
 	}

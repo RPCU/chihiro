@@ -191,7 +191,7 @@ func renderWorkerGroupMachineDeployment(wg WorkerGroup, fields []WorkerGroupFiel
 // VisibleGroups setting permits the given user groups. A field with an empty
 // VisibleGroups list is visible to everyone.
 func FilterWorkerGroupFieldsByGroups(fields []WorkerGroupField, userGroups []string) []WorkerGroupField {
-	adminGroups := viper.GetStringSlice("cluster.admin_groups")
+	adminGroups := auth.AdminGroups()
 	if auth.CheckUserGroups(userGroups, adminGroups) {
 		return fields
 	}
