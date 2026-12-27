@@ -655,7 +655,17 @@ func parseCluster(obj *unstructured.Unstructured) *ClusterInfo {
 							} else {
 								slog.Warn("Machine deployment missing or invalid replicas field", "name", obj.GetName(), "deployment_index", i)
 								if replicas, exists := depMap["replicas"]; exists {
-									slog.Debug("Unexpected replicas type", "name", obj.GetName(), "deployment_index", i, "type", fmt.Sprintf("%T", replicas), "value", replicas)
+									slog.Debug(
+										"Unexpected replicas type",
+										"name",
+										obj.GetName(),
+										"deployment_index",
+										i,
+										"type",
+										fmt.Sprintf("%T", replicas),
+										"value",
+										replicas,
+									)
 								}
 							}
 						}

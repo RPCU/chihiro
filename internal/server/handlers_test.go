@@ -214,7 +214,11 @@ func TestFieldsReservedToOtherGroups(t *testing.T) {
 	})
 
 	create := func(parameters string) *httptest.ResponseRecorder {
-		return call(s.handlePreviewCluster, "", `{"name":"new","groups":"team","workerGroups":[{"name":"w","flavor":"huge","replicas":1}],"parameters":`+parameters+`}`)
+		return call(
+			s.handlePreviewCluster,
+			"",
+			`{"name":"new","groups":"team","workerGroups":[{"name":"w","flavor":"huge","replicas":1}],"parameters":`+parameters+`}`,
+		)
 	}
 	if w := create(`{"Reserved":"mine"}`); w.Code != http.StatusForbidden {
 		t.Errorf("a reserved parameter was accepted: %d %s", w.Code, w.Body)

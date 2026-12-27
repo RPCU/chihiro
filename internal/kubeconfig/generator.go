@@ -527,7 +527,15 @@ func (g *Generator) getClusterCAData(ctx context.Context, cluster *watcher.Clust
 					return ca, nil
 				}
 			}
-			slog.Warn("Cluster CA secret has no tls.crt/ca.crt key; trying kubeconfig secrets", "cluster_name", cluster.Name, "secret_name", caSecretName, "keys", getKeys(data))
+			slog.Warn(
+				"Cluster CA secret has no tls.crt/ca.crt key; trying kubeconfig secrets",
+				"cluster_name",
+				cluster.Name,
+				"secret_name",
+				caSecretName,
+				"keys",
+				getKeys(data),
+			)
 		}
 
 		// 3: extract the CA from the standard CAPI-generated kubeconfig secret,
@@ -551,7 +559,15 @@ func (g *Generator) getClusterCAData(ctx context.Context, cluster *watcher.Clust
 				slog.Info("Retrieved cluster CA certificate from kubeconfig secret", "cluster_name", cluster.Name, "secret_name", kubeconfigSecretName)
 				return ca, nil
 			}
-			slog.Warn("Kubeconfig secret did not yield certificate-authority-data", "cluster_name", cluster.Name, "secret_name", kubeconfigSecretName, "keys", getKeys(data))
+			slog.Warn(
+				"Kubeconfig secret did not yield certificate-authority-data",
+				"cluster_name",
+				cluster.Name,
+				"secret_name",
+				kubeconfigSecretName,
+				"keys",
+				getKeys(data),
+			)
 		}
 
 		// 4: Kamaji admin kubeconfig secret, named "<tcp>-admin-kubeconfig" and
@@ -572,10 +588,24 @@ func (g *Generator) getClusterCAData(ctx context.Context, cluster *watcher.Clust
 			)
 		} else if data != nil {
 			if ca := caFromKubeconfigSecret(data, "super-admin.conf", "admin.conf", "value"); ca != "" {
-				slog.Info("Retrieved cluster CA certificate from admin kubeconfig secret", "cluster_name", cluster.Name, "secret_name", adminKubeconfigSecretName)
+				slog.Info(
+					"Retrieved cluster CA certificate from admin kubeconfig secret",
+					"cluster_name",
+					cluster.Name,
+					"secret_name",
+					adminKubeconfigSecretName,
+				)
 				return ca, nil
 			}
-			slog.Warn("Admin kubeconfig secret did not yield certificate-authority-data", "cluster_name", cluster.Name, "secret_name", adminKubeconfigSecretName, "keys", getKeys(data))
+			slog.Warn(
+				"Admin kubeconfig secret did not yield certificate-authority-data",
+				"cluster_name",
+				cluster.Name,
+				"secret_name",
+				adminKubeconfigSecretName,
+				"keys",
+				getKeys(data),
+			)
 		}
 	}
 
