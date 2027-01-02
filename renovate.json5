@@ -1,0 +1,19 @@
+// Renovate config; Renovate runs centrally from hestia.
+{
+  extends: [
+    'config:recommended',
+    ':dependencyDashboard',
+    ':semanticCommits',
+    'helpers:pinGitHubActionDigests',
+  ],
+  timezone: 'Europe/Paris',
+  schedule: ['before 7am'],
+  automerge: false,
+  postUpdateOptions: ['gomodTidy'],
+  packageRules: [
+    {
+      matchUpdateTypes: ['major'],
+      labels: ['major-update'],
+    },
+  ],
+}
